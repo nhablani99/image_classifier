@@ -1,7 +1,21 @@
+# Core
 matplotlib==3.11.2
+numpy==2.5.5
 pandas==3.1.1
+pillow==13.0.0
 timm==1.0.31
 torch==2.15.0
 torcheval==0.0.7
 torchtnt==0.2.4
 torchvision==0.29.2
+tqdm==4.70.1
+
+# cjm utility packages
+cjm-pandas-utils==0.0.3
+cjm-pil-utils==0.0.9
+cjm-psl-utils==0.0.4
+cjm-pytorch-utils==0.0.8
+cjm-torchvision-tfms==0.0.26
+
+# torchtnt imports pkg_resources, removed in setuptools 82
+setuptools==81.0.0
