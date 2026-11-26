@@ -1,0 +1,30 @@
+# Virtual environment
+venv/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Secrets
+.env
+.env.*
+
+# Datasets (too large for git; document how to download them in the README)
+data/
+
+# Model weights and checkpoints
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+checkpoints/
+
+# Training logs (TensorBoard, via torchtnt)
+runs/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
