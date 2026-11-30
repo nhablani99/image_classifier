@@ -59,6 +59,7 @@ curl -F file=@pexels-elina-volkova-16191659.jpg "localhost:8000/predict?top_k=3"
 |---|---|
 | `POST /predict?top_k=3` | Classify an uploaded image (10 MB max) |
 | `GET /health` | Status and live model version |
+| `GET /` | Upload page: pick a photo, see the predicted gesture and confidence |
 | `GET /label` | Labeling page for logged predictions |
 
 Settings (environment variables): `MODEL_DIR` (initial model folder), `MODELS_DIR` (retrained versions, default `data/models`), `FEEDBACK_DIR` (default `data/feedback`), `LOW_CONFIDENCE_THRESHOLD` (default `0.6`), `RANDOM_LOG_RATE` (default `0.02`), `LABEL_TOKEN` (if set, the labeling API requires it in `X-Label-Token`; set it whenever the server is reachable by anyone else, or they can poison the training data).
