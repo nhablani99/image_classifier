@@ -109,3 +109,12 @@ def test_run_end_to_end(tiny_env, monkeypatch):
     assert pointer.exists() == (result["status"] == "promoted")
     # The labels have been consumed, so an immediate second run is skipped.
     assert run(cfg)["status"] == "skipped"
+
+
+# Checks importing train.py leaves logging enabled, so retrain.log isn't silently empty.
+def test_importing_train_keeps_info_logging_enabled():
+    import subprocess
+    import sys
+    code = "import logging, train; print(logging.root.manager.disable)"
+    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "0"

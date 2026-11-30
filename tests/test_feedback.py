@@ -167,3 +167,17 @@ def test_label_token_enforced(client):
         assert client.get("/label").status_code == 200  # the page itself is public; it prompts for the token
     finally:
         client.app.state.label_token = None
+
+
+# Checks store operations close their SQLite connections (an unclosed one raises ResourceWarning on collection).
+def test_store_closes_connections(tmp_path):
+    import gc
+    import warnings
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ResourceWarning)
+        store = FeedbackStore(tmp_path / "fb")
+        image_id = store.log_prediction(png_bytes(), "png", PROBS, "v1", LOW_CONFIDENCE)
+        store.get(image_id)
+        store.counts()
+        gc.collect()
+    assert not [w for w in caught if issubclass(w.category, ResourceWarning)]

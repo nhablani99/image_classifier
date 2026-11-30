@@ -10,6 +10,8 @@ import json
 import random
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -81,11 +83,17 @@ class FeedbackStore:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
 
-    # Opens a short-lived connection; one per call keeps this safe across FastAPI worker threads.
-    def _connect(self) -> sqlite3.Connection:
+    # Yields a short-lived connection that commits on success, rolls back on error, and is always closed.
+    # One per call keeps this safe across FastAPI worker threads. (sqlite3's own `with conn:` commits but never closes.)
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.db_path, timeout=10)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     # Converts a database row into a Prediction.
     @staticmethod

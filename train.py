@@ -16,6 +16,10 @@ import timm
 import torch
 import torchvision.transforms.v2 as transforms
 from cjm_torchvision_tfms.core import PadSquare, ResizeMax
+
+# cjm_pytorch_utils (imported by cjm_torchvision_tfms) calls logging.disable(WARNING) at
+# import time, which would silence every INFO log in retrain.py; undo that global side effect.
+logging.disable(logging.NOTSET)
 from PIL import Image
 from torch.amp import autocast
 from torch.utils.data import DataLoader, Dataset
