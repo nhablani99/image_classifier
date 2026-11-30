@@ -17,5 +17,20 @@ cjm-psl-utils==0.0.4
 cjm-pytorch-utils==0.0.8
 cjm-torchvision-tfms==0.0.26
 
+# ONNX export (torch.onnx.export's default dynamo exporter requires onnxscript)
+onnx==1.23.2
+onnxruntime==1.32.0
+onnxscript==0.7.2
+onnxsim==0.8.1
+
 # torchtnt imports pkg_resources, removed in setuptools 82
 setuptools==81.0.0
+
+# Serving (app.py)
+fastapi==0.165.0
+uvicorn==0.55.0
+python-multipart==0.0.34
+
+# Testing
+pytest==9.2.0
+httpx==0.28.1
