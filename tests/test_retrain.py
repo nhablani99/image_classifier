@@ -1,0 +1,111 @@
+import json
+import random
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+from PIL import Image
+
+from feedback_store import LABELED, LOW_CONFIDENCE, FeedbackStore
+from retrain import Config, gate_decision, run, split_feedback, training_mix
+from train import Sample, split_hagrid, stable_bucket
+
+ROOT = Path(__file__).resolve().parent.parent
+MODEL_DIR = ROOT / "data" / "2026-11-27_03-12-17"
+CLASSES = json.loads(next(MODEL_DIR.glob("*classes.json")).read_text())["classes"]
+
+
+# Builds Samples with predictable names for split tests.
+def fake_samples(n: int, label: str = "call") -> list[Sample]:
+    return [Sample(Path(f"{label}/{i:05d}.jpeg"), label) for i in range(n)]
+
+
+# Checks stable_bucket is deterministic and roughly uniform.
+def test_stable_bucket_is_deterministic_and_spread():
+    assert stable_bucket("abc") == stable_bucket("abc")
+    buckets = [stable_bucket(str(i)) for i in range(10000)]
+    assert 800 < sum(b < 10 for b in buckets) < 1200
+
+
+# Checks the reference set is capped per class, disjoint from replay, and identical across calls.
+def test_split_hagrid_is_fixed_and_disjoint():
+    samples = fake_samples(2000, "call") + fake_samples(2000, "fist")
+    ref, replay = split_hagrid(samples, per_class=50)
+    assert sum(s.label == "call" for s in ref) == 50 and sum(s.label == "fist" for s in ref) == 50
+    assert not {s.path for s in ref} & {s.path for s in replay}
+    assert all(stable_bucket(s.path.name) >= 10 for s in replay)
+    assert split_hagrid(list(reversed(samples)), per_class=50) == (ref, replay)
+
+
+# Checks feedback splits by id hash so the same image always lands in the same split.
+def test_split_feedback_by_hash():
+    items = [(f"{i:064x}", Sample(Path(f"{i}.png"), "call")) for i in range(1000)]
+    train, test = split_feedback(items)
+    assert 150 < len(test) < 250 and len(train) + len(test) == 1000
+    assert split_feedback(items[:500])[1] == [s for s in test if int(s.path.stem) < 500]
+
+
+# Checks the mix oversamples feedback and replays at least min_replay HaGRID images.
+def test_training_mix_proportions():
+    cfg = Config(feedback_repeat=4, replay_per_label=8, min_replay=100)
+    mix = training_mix(fake_samples(20, "fist"), fake_samples(1000), cfg, random.Random(0))
+    assert sum(s.label == "fist" for s in mix) == 80 and sum(s.label == "call" for s in mix) == 160
+
+
+@pytest.mark.parametrize("current, candidate, expected", [
+    ({"reference": 0.99, "feedback_test": 0.70}, {"reference": 0.99, "feedback_test": 0.80}, True),
+    ({"reference": 0.99, "feedback_test": 0.70}, {"reference": 0.987, "feedback_test": 0.80}, True),   # within 0.5pt
+    ({"reference": 0.99, "feedback_test": 0.70}, {"reference": 0.98, "feedback_test": 0.90}, False),   # forgot HaGRID
+    ({"reference": 0.99, "feedback_test": 0.70}, {"reference": 0.995, "feedback_test": 0.60}, False),  # worse on real data
+    ({"reference": 0.99, "feedback_test": 0.70}, {"reference": 0.99, "feedback_test": 0.70}, False),   # no better
+    ({"reference": 0.99, "feedback_test": None}, {"reference": 0.995, "feedback_test": None}, False),  # no evidence
+])
+# Checks the promotion gate's rules.
+def test_gate_decision(current, candidate, expected):
+    assert gate_decision(current, candidate, 0.005)[0] is expected
+
+
+# Builds a tiny HaGRID-shaped dataset and a feedback store with labeled images, and returns a matching Config.
+@pytest.fixture
+def tiny_env(tmp_path):
+    rng = np.random.default_rng(0)
+    dataset = tmp_path / "dataset"
+    for c in CLASSES:
+        (dataset / c).mkdir(parents=True)
+        for i in range(12):
+            Image.fromarray(rng.integers(0, 256, (64, 48, 3), dtype=np.uint8)).save(dataset / c / f"{c}{i}.jpeg")
+    store = FeedbackStore(tmp_path / "feedback")
+    for i in range(12):
+        buf = Image.fromarray(rng.integers(0, 256, (80, 60, 3), dtype=np.uint8))
+        path = tmp_path / f"fb{i}.png"
+        buf.save(path)
+        image_id = store.log_prediction(path.read_bytes(), "png", {"call": 0.4, "fist": 0.6}, "v0", LOW_CONFIDENCE)
+        store.set_status(image_id, LABELED, CLASSES[i % len(CLASSES)])
+    return replace(Config(), feedback_dir=tmp_path / "feedback", models_dir=tmp_path / "models",
+                   default_model_dir=MODEL_DIR, dataset_dir=dataset, min_new_labels=10,
+                   reference_per_class=5, min_replay=20, epochs=1, batch_size=8, num_workers=0), store
+
+
+# Checks a run is skipped when there are too few new labels.
+def test_run_skips_below_label_threshold(tiny_env):
+    cfg, _ = tiny_env
+    result = run(replace(cfg, min_new_labels=1000))
+    assert result["status"] == "skipped"
+
+
+# Runs a full retrain cycle end to end on CPU and checks the artifacts and bookkeeping.
+def test_run_end_to_end(tiny_env, monkeypatch):
+    cfg, store = tiny_env
+    monkeypatch.setattr("train.pick_device", lambda: torch.device("cpu"))
+    result = run(cfg)
+    assert result["status"] in ("promoted", "rejected")
+    out_dir = cfg.models_dir / result["version"]
+    assert (out_dir / "resnet18d.onnx").exists() and (out_dir / "resnet18d.pth").exists()
+    metrics = json.loads((out_dir / "metrics.json").read_text())
+    assert metrics["feedback_train"] + metrics["feedback_test"] == 12
+    pointer = cfg.models_dir / "current.json"
+    assert pointer.exists() == (result["status"] == "promoted")
+    # The labels have been consumed, so an immediate second run is skipped.
+    assert run(cfg)["status"] == "skipped"
