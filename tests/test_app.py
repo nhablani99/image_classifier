@@ -99,3 +99,10 @@ def test_predict_rejects_oversized_upload(client):
 def test_predict_validates_top_k(client, top_k):
     resp = client.post(f"/predict?top_k={top_k}", files={"file": ("x.jpg", jpeg_bytes(), "image/jpeg")})
     assert resp.status_code == 422
+
+
+# Checks the upload page is served at / and posts to /predict.
+def test_index_page(client):
+    resp = client.get("/")
+    assert resp.status_code == 200 and "text/html" in resp.headers["content-type"]
+    assert "/predict" in resp.text

@@ -120,6 +120,12 @@ async def predict(file: UploadFile = File(...), top_k: int = Query(3, ge=1, le=1
 
 
 # Serves the labeling page.
+# Serves the upload-and-classify page.
+@app.get("/", include_in_schema=False)
+def index_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
 @app.get("/label", include_in_schema=False)
 def label_page() -> FileResponse:
     return FileResponse(STATIC_DIR / "label.html")
