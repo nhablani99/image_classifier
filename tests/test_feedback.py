@@ -1,0 +1,169 @@
+import io
+import random
+import shutil
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app import app
+from feedback_store import (DISCARDED, LABELED, LOW_CONFIDENCE, PENDING, RANDOM_SAMPLE, SKIPPED,
+                            FeedbackStore, sampling_reason)
+from model_registry import ModelHolder, promote
+
+ROOT = Path(__file__).resolve().parent.parent
+MODEL_DIR = ROOT / "data" / "2026-11-27_03-12-17"
+PROBS = {"call": 0.5, "fist": 0.3, "palm": 0.2}
+
+
+# Encodes a PIL image of the given colour as PNG bytes; distinct colours give distinct ids.
+def png_bytes(color=(10, 20, 30), size=(300, 300)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+# Returns a fresh FeedbackStore in a temp dir.
+@pytest.fixture
+def store(tmp_path):
+    return FeedbackStore(tmp_path / "feedback")
+
+
+# Checks low confidence is always logged and confident predictions only by random sample.
+def test_sampling_reason():
+    rng = random.Random(0)
+    assert sampling_reason(0.59, 0.6, 0.0, rng) == LOW_CONFIDENCE
+    assert sampling_reason(0.6, 0.6, 0.0, rng) is None
+    assert sampling_reason(0.99, 0.6, 1.0, rng) == RANDOM_SAMPLE
+
+
+# Checks the random sample rate is roughly honoured.
+def test_sampling_rate_is_approximately_respected():
+    rng = random.Random(42)
+    hits = sum(sampling_reason(0.9, 0.6, 0.02, rng) is not None for _ in range(20000))
+    assert 300 < hits < 500
+
+
+# Checks a logged image is stored by content hash and the same bytes aren't stored twice.
+def test_log_prediction_dedupes_by_content(store):
+    data = png_bytes()
+    image_id = store.log_prediction(data, "png", PROBS, "v1", LOW_CONFIDENCE)
+    assert image_id and store.image_path(store.get(image_id)).read_bytes() == data
+    assert store.log_prediction(data, "png", PROBS, "v1", LOW_CONFIDENCE) is None
+    pred = store.get(image_id)
+    assert (pred.pred_class, pred.confidence, pred.status) == ("call", 0.5, PENDING)
+
+
+# Checks the queue serves oldest first and labeled items leave it.
+def test_queue_and_labeling(store):
+    a = store.log_prediction(png_bytes((1, 1, 1)), "png", PROBS, "v1", LOW_CONFIDENCE)
+    b = store.log_prediction(png_bytes((2, 2, 2)), "png", PROBS, "v1", LOW_CONFIDENCE)
+    assert store.next_pending().id == a
+    assert store.set_status(a, LABELED, "fist")
+    assert store.next_pending().id == b
+    assert store.set_status(b, SKIPPED)
+    assert store.next_pending() is None
+    assert store.counts() == {PENDING: 0, LABELED: 1, SKIPPED: 1, DISCARDED: 0}
+    assert [p.label for p in store.labeled()] == ["fist"]
+
+
+# Checks invalid status/label combinations are rejected.
+@pytest.mark.parametrize("status, label", [(LABELED, None), (SKIPPED, "fist"), ("bogus", None)])
+def test_set_status_rejects_invalid(store, status, label):
+    image_id = store.log_prediction(png_bytes(), "png", PROBS, "v1", LOW_CONFIDENCE)
+    with pytest.raises(ValueError):
+        store.set_status(image_id, status, label)
+
+
+# Checks purge deletes old unlabeled/discarded images and their files but keeps labeled ones.
+def test_purge_keeps_labeled(store):
+    ids = [store.log_prediction(png_bytes((i, i, i)), "png", PROBS, "v1", LOW_CONFIDENCE) for i in range(3)]
+    store.set_status(ids[0], LABELED, "palm")
+    store.set_status(ids[1], DISCARDED)
+    paths = [store.image_path(store.get(i)) for i in ids]
+    assert store.purge(30) == 0  # nothing is old yet
+    assert store.purge(30, now=paths[0].stat().st_mtime + 31 * 86400) == 2
+    assert store.get(ids[0]) and paths[0].exists()
+    assert store.get(ids[1]) is None and not paths[1].exists() and not paths[2].exists()
+
+
+# Checks labels_since and retrain-run bookkeeping drive the retrain trigger.
+def test_labels_since_last_run(store):
+    image_id = store.log_prediction(png_bytes(), "png", PROBS, "v1", LOW_CONFIDENCE)
+    store.set_status(image_id, LABELED, "call")
+    assert store.labels_since(store.last_run_started_at()) == 1
+    run = store.start_run(labels_used=1)
+    store.finish_run(run, "v2", promoted=False, metrics={}, note="test")
+    assert store.labels_since(store.last_run_started_at()) == 0
+
+
+# Checks the holder serves the default model, then reloads when current.json is promoted.
+def test_model_holder_reloads_on_promote(tmp_path):
+    registry = tmp_path / "models"
+    holder = ModelHolder(registry, MODEL_DIR)
+    assert holder.get().version == MODEL_DIR.name
+    new_dir = tmp_path / "v2"
+    shutil.copytree(MODEL_DIR, new_dir, ignore=shutil.ignore_patterns("*.pth", "*.data"))
+    promote(registry, new_dir, "v2")
+    assert holder.get().version == "v2"
+
+
+# Checks a broken promoted model doesn't replace the working one.
+def test_model_holder_keeps_old_model_if_new_is_broken(tmp_path):
+    registry = tmp_path / "models"
+    holder = ModelHolder(registry, MODEL_DIR)
+    (tmp_path / "broken").mkdir()
+    promote(registry, tmp_path / "broken", "broken")
+    assert holder.get().version == MODEL_DIR.name
+
+
+# Yields a client that logs every prediction, so labeling endpoints have something to serve.
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("FEEDBACK_DIR", str(tmp_path / "feedback"))
+    monkeypatch.setenv("MODELS_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("LOW_CONFIDENCE_THRESHOLD", "1.01")
+    monkeypatch.setenv("RANDOM_LOG_RATE", "0")
+    monkeypatch.delenv("LABEL_TOKEN", raising=False)
+    with TestClient(app) as c:
+        yield c
+
+
+# Checks a prediction flows through to the labeling queue and a label is saved.
+def test_predict_logs_then_label_round_trip(client):
+    assert client.post("/predict", files={"file": ("x.png", png_bytes(), "image/png")}).status_code == 200
+    item = client.get("/api/feedback/next").json()["item"]
+    assert item["reason"] == LOW_CONFIDENCE and len(item["guesses"]) == 3
+    assert client.get(item["image_url"]).content == png_bytes()
+    assert client.post(f"/api/feedback/{item['id']}", json={"action": "label", "label": "palm"}).status_code == 200
+    body = client.get("/api/feedback/next").json()
+    assert body["item"] is None and body["counts"][LABELED] == 1
+
+
+# Checks the label endpoint validates class names, actions and ids.
+@pytest.mark.parametrize("payload, status", [
+    ({"action": "label", "label": "not_a_class"}, 422),
+    ({"action": "label"}, 422),
+    ({"action": "explode"}, 422),
+])
+def test_label_endpoint_validation(client, payload, status):
+    client.post("/predict", files={"file": ("x.png", png_bytes(), "image/png")})
+    image_id = client.get("/api/feedback/next").json()["item"]["id"]
+    assert client.post(f"/api/feedback/{image_id}", json=payload).status_code == status
+
+
+# Checks labeling an unknown id returns 404.
+def test_label_unknown_id(client):
+    assert client.post("/api/feedback/nope", json={"action": "skip"}).status_code == 404
+
+
+# Checks the labeling API requires the token when LABEL_TOKEN is set.
+def test_label_token_enforced(client):
+    client.app.state.label_token = "secret"
+    try:
+        assert client.get("/api/feedback/next").status_code == 401
+        assert client.get("/api/feedback/next", headers={"X-Label-Token": "secret"}).status_code == 200
+        assert client.get("/label").status_code == 200  # the page itself is public; it prompts for the token
+    finally:
+        client.app.state.label_token = None
