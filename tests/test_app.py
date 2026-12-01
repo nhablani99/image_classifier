@@ -1,3 +1,4 @@
+import base64
 import io
 from pathlib import Path
 
@@ -56,6 +57,44 @@ def test_predict_sideways_upload_matches_upright(client):
     up, side = upright.json()["predictions"][0], sideways.json()["predictions"][0]
     # Unfixed, the model still says "mute" but at 0.89 instead of 0.998; the tolerance absorbs JPEG re-encoding only.
     assert side["class"] == up["class"] and abs(side["confidence"] - up["confidence"]) < 0.02
+
+
+# Decodes the base64 PNG overlay from a /predict response.
+def overlay_image(body: dict) -> Image.Image:
+    return Image.open(io.BytesIO(base64.b64decode(body["gradcam"]["overlay_png_base64"])))
+
+
+# Checks /predict adds a Grad-CAM overlay for the top-1 class by default, at the upload's size, without changing other fields.
+def test_predict_includes_gradcam_for_top1(client):
+    body = client.post("/predict?top_k=3", files={"file": ("x.jpg", jpeg_bytes((320, 480)), "image/jpeg")}).json()
+    assert set(body) == {"predictions", "model_version", "gradcam"}
+    assert body["gradcam"]["class"] == body["predictions"][0]["class"]
+    assert isinstance(body["gradcam"]["class_index"], int)
+    overlay = overlay_image(body)
+    assert overlay.format == "PNG" and overlay.size == (320, 480)
+
+
+# Checks explain=false skips the heatmap and returns the original response shape.
+def test_predict_explain_false_omits_gradcam(client):
+    body = client.post("/predict?explain=false", files={"file": ("x.jpg", jpeg_bytes(), "image/jpeg")}).json()
+    assert set(body) == {"predictions", "model_version"}
+
+
+# Checks the overlay of a phone-style sideways upload is upright, like the browser's preview of it.
+def test_gradcam_overlay_is_upright_for_sideways_upload(client):
+    body = client.post("/predict", files={"file": ("s.jpg", sideways_jpeg_bytes(Image.open(SAMPLE_IMAGE)),
+                                                   "image/jpeg")}).json()
+    upright = Image.open(SAMPLE_IMAGE)
+    assert overlay_image(body).size == (round(upright.width * 640 / upright.height), 640)
+
+
+# Checks a Grad-CAM failure still returns the prediction, just without the heatmap.
+def test_predict_survives_gradcam_failure(client, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+    monkeypatch.setattr("app.gradcam_response", broken)
+    resp = client.post("/predict", files={"file": ("x.jpg", jpeg_bytes(), "image/jpeg")})
+    assert resp.status_code == 200 and "gradcam" not in resp.json() and resp.json()["predictions"]
 
 
 # Checks resizing matches main.ipynb's resize_img (short side 288, crop to /32).

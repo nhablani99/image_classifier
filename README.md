@@ -57,12 +57,22 @@ curl -F file=@pexels-elina-volkova-16191659.jpg "localhost:8000/predict?top_k=3"
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /predict?top_k=3` | Classify an uploaded image (10 MB max) |
+| `POST /predict?top_k=3&explain=true` | Classify an uploaded image (10 MB max); see Grad-CAM below |
 | `GET /health` | Status and live model version |
 | `GET /` | Upload page: pick a photo, see the predicted gesture and confidence |
 | `GET /label` | Labeling page for logged predictions |
 
 Settings (environment variables): `MODEL_DIR` (initial model folder), `MODELS_DIR` (retrained versions, default `data/models`), `FEEDBACK_DIR` (default `data/feedback`), `LOW_CONFIDENCE_THRESHOLD` (default `0.6`), `RANDOM_LOG_RATE` (default `0.02`), `LABEL_TOKEN` (if set, the labeling API requires it in `X-Label-Token`; set it whenever the server is reachable by anyone else, or they can poison the training data).
+
+### Grad-CAM heatmaps
+
+By default `/predict` also returns a [Grad-CAM](https://arxiv.org/abs/1610.02391) heatmap showing which regions of the photo drove the top-1 prediction. The upload page shows it with a "Show heatmap" toggle.
+
+```json
+"gradcam": {"class": "mute", "class_index": 4, "overlay_png_base64": "iVBORw0..."}
+```
+
+The overlay is the upright original photo (long side capped at 640 px) with the heatmap blended on top. Pass `explain=false` to skip it: it costs an extra PyTorch pass and enlarges the response. ONNX Runtime can't compute gradients, so the heatmap comes from the PyTorch checkpoint (`*.pth`) in the same model folder. Versions without one return no `gradcam` field. The heatmap is coarse: the last conv block is 1/32 of the input size (9×13 cells for a 288×416 input).
 
 ## Continuous improvement
 
