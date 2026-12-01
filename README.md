@@ -4,6 +4,22 @@ A hand gesture image classifier built with PyTorch and [timm](https://github.com
 
 > **Status:** trained (99.4% validation accuracy), served via FastAPI + ONNX, with a label-and-retrain loop.
 
+![The upload page classifying a "mute" gesture at 99.8%, with the Grad-CAM heatmap concentrated on the raised finger](docs/screenshot.png)
+
+## Results
+
+| | |
+|---|---|
+| Validation accuracy (top-1) | **99.4%** on ~30,700 images (a random 20% of the dataset, held out during training) |
+| Validation loss | 0.019 |
+| Model | ResNet18-D (`timm` `resnet18d.ra2_in1k`, ImageNet-pretrained), 11.2 M parameters, fine-tuned for 3 epochs at 288 px |
+| Prediction time | 39 ms median per photo, including preprocessing (ONNX Runtime on CPU, Apple M1, 8 GB) |
+| Grad-CAM heatmap | +75 ms median |
+
+**Read the accuracy with care.** The split was made per image, not per person, and wasn't seeded. HaGRID has many photos of each participant, so the same people appear in both training and validation. Expect lower accuracy on new people and settings. The split also can't be reproduced, which is why there are no per-class numbers yet (see [Next steps](#next-steps)).
+
+Timings are medians over 50 predictions and 20 heatmaps of the sample photo (288×416 model input).
+
 ## Dataset
 
 [HaGRID classification 512p (no_gesture, 150k)](https://huggingface.co/datasets/cj-mills/hagrid-classification-512p-no-gesture-150k-zip): a preprocessed version of the [HaGRID](https://github.com/hukenovs/hagrid) hand gesture dataset, with one folder per class.
