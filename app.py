@@ -84,9 +84,19 @@ def top_k_predictions(probs: np.ndarray, class_names: list[str], top_k: int) -> 
     return [{"class": class_names[i], "confidence": float(probs[i])} for i in order]
 
 
+# Makes the app's INFO logs (predictions, model switches) visible. uvicorn only configures its own loggers, so
+# without this Python's default WARNING threshold silently drops them.
+def configure_logging() -> None:
+    # Only the app's loggers (gesture_api and gesture_api.*) go to INFO; third-party libraries stay at WARNING.
+    logging.getLogger("gesture_api").setLevel(logging.INFO)
+    # Adds a stderr handler on the root logger only if nobody (a test runner, a custom log config) already has.
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+
 # Reads settings from the environment at startup so tests and deployments can override them.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging()
     env = os.environ.get
     app.state.registry = JsonModelRegistry(Path(env("MODELS_DIR", "data/models")))
     app.state.models = ModelManager(app.state.registry)

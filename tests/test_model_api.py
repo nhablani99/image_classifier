@@ -78,6 +78,14 @@ def test_hot_swap_and_rollback_without_restart(client):
     assert [(h["from"], h["to"]) for h in history[-2:]] == [("v1", "v2"), ("v2", "v1")]
 
 
+# Checks a successful switch is logged at INFO with who, from and to (dropped before the app configured logging).
+def test_successful_switch_is_logged(client, caplog):
+    assert client.post("/models/activate", json={"version": "v2"}, headers=ADMIN).status_code == 200
+    switch_logs = [r for r in caplog.records if r.name == "gesture_api" and "Model activate by api" in r.getMessage()]
+    assert len(switch_logs) == 1 and switch_logs[0].levelname == "INFO"
+    assert "v1 -> v2 succeeded" in switch_logs[0].getMessage()
+
+
 # Checks activating the version already live succeeds without a history entry.
 def test_activate_current_version_is_noop(client):
     resp = client.post("/models/activate", json={"version": "v1"}, headers=ADMIN)
