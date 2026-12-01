@@ -23,6 +23,9 @@ checkpoints/
 # Training logs (TensorBoard, via torchtnt)
 runs/
 
+# Grad-CAM sanity-check overlays
+debug/
+
 # Jupyter
 .ipynb_checkpoints/
 
