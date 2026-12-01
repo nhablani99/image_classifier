@@ -31,3 +31,6 @@ debug/
 
 # macOS
 .DS_Store
+
+# Playwright MCP screenshots and page snapshots
+.playwright-mcp/
