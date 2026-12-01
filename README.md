@@ -4,7 +4,7 @@ A hand gesture image classifier built with PyTorch and [timm](https://github.com
 
 > **Status:** trained (99.4% validation accuracy), served via FastAPI + ONNX, with a label-and-retrain loop.
 >
-> **Live demo:** [nhablani-hand-gesture-classifier.hf.space](https://nhablani-hand-gesture-classifier.hf.space) ([Space page](https://huggingface.co/spaces/nhablani/hand-gesture-classifier))
+> **Live demo:** [nhablani99-hand-gesture-classifier.hf.space](https://nhablani99-hand-gesture-classifier.hf.space) ([Space page](https://huggingface.co/spaces/nhablani99/hand-gesture-classifier))
 
 ![The upload page classifying a "mute" gesture at 99.8%, with the Grad-CAM heatmap concentrated on the raised finger](docs/screenshot.png)
 
@@ -97,7 +97,7 @@ The overlay is the upright original photo (long side capped at 640 px) with the 
 
 ### Hugging Face Spaces
 
-The [live demo](https://huggingface.co/spaces/nhablani/hand-gesture-classifier) is a Docker Space built from the `Dockerfile`. The build installs CPU-only PyTorch and the serving dependencies (`requirements-serve.txt`, pinned through `-c requirements.txt`). It then downloads the model from the `test-model-2026-11-27` release, checks it against `tests/model_files.sha256`, and registers and activates it as `v1`. A model that fails its smoke test fails the build, so it never reaches the running Space.
+The [live demo](https://huggingface.co/spaces/nhablani99/hand-gesture-classifier) is a Docker Space built from the `Dockerfile`. The build installs CPU-only PyTorch and the serving dependencies (`requirements-serve.txt`, pinned through `-c requirements.txt`). It then downloads the model from the `test-model-2026-11-27` release, checks it against `tests/model_files.sha256`, and registers and activates it as `v1`. A model that fails its smoke test fails the build, so it never reaches the running Space.
 
 The demo is configured for the public:
 

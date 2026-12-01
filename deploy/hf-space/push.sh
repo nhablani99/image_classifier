@@ -3,7 +3,7 @@
 # Usage: deploy/hf-space/push.sh [space-id]    (needs `hf auth login` first)
 set -euo pipefail
 
-SPACE_ID="${1:-nhablani/hand-gesture-classifier}"
+SPACE_ID="${1:-nhablani99/hand-gesture-classifier}"
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HF="${HF:-$REPO_ROOT/venv/bin/hf}"
 command -v "$HF" >/dev/null || HF=hf

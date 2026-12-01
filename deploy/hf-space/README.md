@@ -24,7 +24,7 @@ Source code, training notes and limitations: [github.com/nhablani99/image_classi
 ## API
 
 ```bash
-curl -F file=@photo.jpg "https://nhablani-hand-gesture-classifier.hf.space/predict?top_k=3&explain=false"
+curl -F file=@photo.jpg "https://nhablani99-hand-gesture-classifier.hf.space/predict?top_k=3&explain=false"
 ```
 
 `GET /health` returns the live model version. `GET /docs` has the full OpenAPI reference.
