@@ -121,6 +121,20 @@ def test_health(client):
     assert body["status"] == "ok" and body["num_classes"] == 19 and body["model_version"]
 
 
+# Checks /health tells the upload page whether uploads can be stored, so its privacy notice matches the server.
+def test_health_reports_whether_uploads_are_stored(client):
+    assert client.get("/health").json()["uploads_stored"] is True   # default 0.6 threshold logs unsure predictions
+    state = client.app.state
+    saved = state.low_conf_threshold, state.random_log_rate
+    # Restored by hand, not with monkeypatch: Starlette's State keeps values outside __dict__, so monkeypatch's undo
+    # deletes them, breaking every later test that shares this module-scoped client.
+    try:
+        state.low_conf_threshold, state.random_log_rate = 0.0, 0.0
+        assert client.get("/health").json()["uploads_stored"] is False  # the public Space's settings
+    finally:
+        state.low_conf_threshold, state.random_log_rate = saved
+
+
 # Checks /predict returns top_k sorted probabilities in [0, 1].
 def test_predict_returns_top_k_probabilities(client):
     resp = client.post("/predict?top_k=5", files={"file": ("x.jpg", jpeg_bytes(), "image/jpeg")})

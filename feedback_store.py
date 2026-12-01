@@ -80,6 +80,12 @@ def sampling_reason(confidence: float, threshold: float, random_rate: float, rng
     return None
 
 
+# Returns whether sampling_reason can log anything with these settings (confidence is never below 0, and
+# rng.random() is never below 0), so the upload page's privacy notice can say truthfully whether photos are kept.
+def uploads_may_be_stored(threshold: float, random_rate: float) -> bool:
+    return threshold > 0 or random_rate > 0
+
+
 class FeedbackStore:
     # Opens (creating if needed) the database and image folder under root.
     def __init__(self, root: Path):

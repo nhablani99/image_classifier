@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
-from feedback_store import DISCARDED, LABELED, SKIPPED, FeedbackStore, sampling_reason
+from feedback_store import DISCARDED, LABELED, SKIPPED, FeedbackStore, sampling_reason, uploads_may_be_stored
 from gradcam import grad_cam, normalize_pixels, render_overlay, to_png_base64
 from model_manager import ModelLoadError, ModelManager
 from model_registry import (IntegrityError, JsonModelRegistry, LoadedModel, NoRollbackTarget, Preprocess,
@@ -131,11 +131,12 @@ def require_admin_key(x_admin_key: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=401, detail="Missing or invalid X-Admin-Key")
 
 
-# Liveness/readiness check reporting the live model version.
+# Liveness/readiness check reporting the live model version, and whether uploads can be kept (for the page's notice).
 @app.get("/health")
 def health() -> dict:
     model = app.state.models.get()
-    return {"status": "ok", "model_version": model.version, "num_classes": len(model.class_names)}
+    return {"status": "ok", "model_version": model.version, "num_classes": len(model.class_names),
+            "uploads_stored": uploads_may_be_stored(app.state.low_conf_threshold, app.state.random_log_rate)}
 
 
 # Classifies an uploaded image, returns the top_k gestures (plus a Grad-CAM overlay unless explain=false),
