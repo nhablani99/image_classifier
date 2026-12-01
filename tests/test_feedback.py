@@ -1,6 +1,8 @@
 import io
 import random
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from app import app
 from feedback_store import (DISCARDED, LABELED, LOW_CONFIDENCE, PENDING, RANDOM_SAMPLE, RUN_FAILED, RUN_PROMOTED,
                             RUN_REJECTED, RUN_SKIPPED, SKIPPED, FeedbackStore, sampling_reason)
 
+ROOT = Path(__file__).resolve().parent.parent
 PROBS = {"call": 0.5, "fist": 0.3, "palm": 0.2}
 
 
@@ -182,3 +185,44 @@ def test_store_closes_connections(tmp_path):
         store.counts()
         gc.collect()
     assert not [w for w in caught if issubclass(w.category, ResourceWarning)]
+
+
+# Child process for the concurrency test: imports the store, says it's ready, waits for "go" on stdin, then opens it.
+_OPEN_STORE = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from feedback_store import FeedbackStore
+print("ready", flush=True)
+sys.stdin.read(1)
+FeedbackStore(Path(sys.argv[2]))
+"""
+
+
+# Opens a FeedbackStore on root from n separate processes released at the same moment; returns their stderr on failure.
+def open_store_concurrently(root: Path, n: int) -> list[str]:
+    procs = [subprocess.Popen([sys.executable, "-c", _OPEN_STORE, str(ROOT), str(root)],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(n)]
+    try:
+        # Barrier: every child has finished importing before any is released, so they really do start together.
+        for proc in procs:
+            assert proc.stdout.readline() == b"ready\n"
+        for proc in procs:
+            proc.stdin.write(b"x")
+            proc.stdin.close()
+        return [proc.stderr.read().decode() for proc in procs if proc.wait(timeout=60) != 0]
+    finally:
+        for proc in procs:
+            proc.kill()
+            proc.wait()
+
+
+# Checks several workers starting at once on a fresh folder (uvicorn --workers N) all open the store, and it ends in WAL
+# mode. Without the init lock, SQLite fails the loser instantly with "database is locked" (39 of 40 trials with 2).
+def test_concurrent_first_open_does_not_fail(tmp_path):
+    for trial in range(5):
+        root = tmp_path / f"trial{trial}"
+        failures = open_store_concurrently(root, 4)
+        assert not failures, failures[0]
+        with closing(sqlite3.connect(root / "feedback.db")) as conn:
+            assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
