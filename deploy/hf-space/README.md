@@ -6,7 +6,7 @@ colorTo: blue
 sdk: docker
 app_port: 7860
 license: cc-by-sa-4.0
-short_description: ResNet18-D hand-gesture classifier (19 classes) with Grad-CAM
+short_description: Hand-gesture classifier (19 classes) with Grad-CAM heatmaps
 datasets:
   - cj-mills/hagrid-classification-512p-no-gesture-150k-zip
 ---
