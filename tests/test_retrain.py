@@ -9,6 +9,7 @@ import torch
 from PIL import Image
 
 from feedback_store import LABELED, LOW_CONFIDENCE, FeedbackStore
+from model_registry import JsonModelRegistry
 from retrain import Config, gate_decision, run, split_feedback, training_mix
 from train import Sample, SampleDataset, split_hagrid, stable_bucket
 
@@ -79,7 +80,7 @@ def test_gate_decision(current, candidate, expected):
 
 # Builds a tiny HaGRID-shaped dataset and a feedback store with labeled images, and returns a matching Config.
 @pytest.fixture
-def tiny_env(tmp_path):
+def tiny_env(tmp_path, models_dir):
     rng = np.random.default_rng(0)
     dataset = tmp_path / "dataset"
     for c in CLASSES:
@@ -93,8 +94,7 @@ def tiny_env(tmp_path):
         buf.save(path)
         image_id = store.log_prediction(path.read_bytes(), "png", {"call": 0.4, "fist": 0.6}, "v0", LOW_CONFIDENCE)
         store.set_status(image_id, LABELED, CLASSES[i % len(CLASSES)])
-    return replace(Config(), feedback_dir=tmp_path / "feedback", models_dir=tmp_path / "models",
-                   default_model_dir=MODEL_DIR, dataset_dir=dataset, min_new_labels=10,
+    return replace(Config(), feedback_dir=tmp_path / "feedback", models_dir=models_dir, dataset_dir=dataset, min_new_labels=10,
                    reference_per_class=5, min_replay=20, epochs=1, batch_size=8, num_workers=0), store
 
 
@@ -136,12 +136,16 @@ def test_run_end_to_end(tiny_env, monkeypatch):
     monkeypatch.setattr("train.pick_device", lambda: torch.device("cpu"))
     result = run(cfg)
     assert result["status"] in ("promoted", "rejected")
-    out_dir = cfg.models_dir / result["version"]
+    # Promoted or not, the candidate is registered as the next version, with its files and metrics.
+    registry = JsonModelRegistry(cfg.models_dir)
+    assert result["version"] == "v2" and registry.get("v2")["metrics"]["promoted"] == (result["status"] == "promoted")
+    out_dir = registry.version_dir("v2")
     assert (out_dir / "resnet18d.onnx").exists() and (out_dir / "resnet18d.pth").exists()
     metrics = json.loads((out_dir / "metrics.json").read_text())
     assert metrics["feedback_train"] + metrics["feedback_test"] == 12
-    pointer = cfg.models_dir / "current.json"
-    assert pointer.exists() == (result["status"] == "promoted")
+    # Only a candidate that passed the gate goes live; the staging copy is cleaned up either way.
+    assert registry.active_version() == ("v2" if result["status"] == "promoted" else "v1")
+    assert not any((cfg.models_dir / "staging").iterdir())
     # The labels have been consumed, so an immediate second run is skipped.
     assert run(cfg)["status"] == "skipped"
 

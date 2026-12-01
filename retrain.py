@@ -7,7 +7,9 @@ Run by launchd/cron (see deploy/). Each run:
      replayed HaGRID images, so it doesn't forget the original data;
   4. exports to ONNX and evaluates old vs new through the *serving* preprocessing on
      (a) a fixed HaGRID reference set and (b) held-out labeled feedback;
-  5. promotes the candidate only if it passes the gate in gate_decision().
+  5. registers the candidate as a new version in the model registry (rejected ones too,
+     so they can still be activated by hand), and makes it the active version only if it
+     passes the gate in gate_decision(). A running API picks the change up without a restart.
 
 Usage: python retrain.py [--force]
 """
@@ -31,7 +33,7 @@ from PIL import Image
 from app import image_to_input
 from export_onnx import export_onnx
 from feedback_store import RUN_FAILED, RUN_PROMOTED, RUN_REJECTED, RUN_SKIPPED, FeedbackStore
-from model_registry import LoadedModel, current_model_dir, load_model_dir, promote
+from model_registry import JsonModelRegistry, LoadedModel, current_git_commit, load_model_dir
 from train import Sample, fine_tune, hagrid_samples, load_checkpoint, split_hagrid, stable_bucket
 
 logger = logging.getLogger("gesture_retrain")
@@ -41,7 +43,6 @@ logger = logging.getLogger("gesture_retrain")
 class Config:
     feedback_dir: Path = Path("data/feedback")
     models_dir: Path = Path("data/models")
-    default_model_dir: Path = Path("data/2026-11-27_03-12-17")
     dataset_dir: Path = Path("data/dataset/hagrid-classification-512p-no-gesture-150k")
     architecture: str = "resnet18d"
     min_new_labels: int = 100
@@ -72,7 +73,8 @@ def evaluate(model: LoadedModel, samples: list[Sample]) -> float | None:
     idx = {c: i for i, c in enumerate(model.class_names)}
     correct = 0
     for s in samples:
-        probs = model.session.run(None, {model.input_name: image_to_input(Image.open(s.path))})[0][0]
+        pixels = image_to_input(Image.open(s.path), model.preprocess)
+        probs = model.session.run(None, {model.input_name: pixels})[0][0]
         correct += int(np.argmax(probs) == idx[s.label])
     return correct / len(samples)
 
@@ -109,6 +111,7 @@ def run(cfg: Config, force: bool = False) -> dict:
     fb_train, fb_test = split_feedback([(p.id, Sample(store.image_path(p), p.label)) for p in labeled])
     run_id = store.start_run(labels_used=len(labeled))
     candidate_version, metrics, note = None, {}, ""
+    staging_dir = None
     # Stays RUN_FAILED unless a path below finishes normally, so a crash never uses up the labels.
     outcome = RUN_FAILED
     try:
@@ -116,8 +119,10 @@ def run(cfg: Config, force: bool = False) -> dict:
             outcome, note = RUN_SKIPPED, "no feedback images in the training split"
             return {"status": outcome, "reason": note}
 
-        current_dir, current_version = current_model_dir(cfg.models_dir, cfg.default_model_dir)
-        current = load_model_dir(current_dir, current_version)
+        registry = JsonModelRegistry(cfg.models_dir)
+        current_version = registry.active_version()
+        current_dir = registry.version_dir(current_version)
+        current = registry.load(current_version, with_torch=False)   # also verifies the files' hashes
         model_cfg = timm.models.get_pretrained_cfg(f"{cfg.architecture}.ra2_in1k").to_dict()
         mean, std = model_cfg["mean"], model_cfg["std"]
 
@@ -131,26 +136,34 @@ def run(cfg: Config, force: bool = False) -> dict:
         losses = fine_tune(model, mix, current.class_names, mean, std, epochs=cfg.epochs, lr=cfg.lr,
                            batch_size=cfg.batch_size, num_workers=cfg.num_workers, seed=run_id)
 
-        candidate_version = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        out_dir = cfg.models_dir / candidate_version
-        out_dir.mkdir(parents=True)
-        torch.save(model.state_dict(), out_dir / f"{cfg.architecture}.pth")
-        shutil.copy(next(current_dir.glob("*classes.json")), out_dir)
-        export_onnx(model, mean, std, out_dir / f"{cfg.architecture}.onnx")
-        candidate = load_model_dir(out_dir, candidate_version)
+        # Built in a staging folder; the registry copies it in as vN and the staging copy is deleted afterwards.
+        staging_dir = cfg.models_dir / "staging" / datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        staging_dir.mkdir(parents=True)
+        torch.save(model.state_dict(), staging_dir / f"{cfg.architecture}.pth")
+        # Same labels and preprocessing as the parent: the candidate was fine-tuned with exactly these.
+        shutil.copy(next(current_dir.glob("*classes.json")), staging_dir)
+        export_onnx(model, mean, std, staging_dir / f"{cfg.architecture}.onnx")
+        candidate = load_model_dir(staging_dir, "candidate", preprocess=current.preprocess)
 
         metrics = {
             "current": {"version": current_version, "reference": evaluate(current, reference),
                         "feedback_test": evaluate(current, fb_test)},
-            "candidate": {"version": candidate_version, "reference": evaluate(candidate, reference),
-                          "feedback_test": evaluate(candidate, fb_test)},
+            "candidate": {"reference": evaluate(candidate, reference), "feedback_test": evaluate(candidate, fb_test)},
             "train_losses": losses, "feedback_train": len(fb_train), "feedback_test": len(fb_test),
             "config": {k: str(v) for k, v in asdict(cfg).items()},
         }
         promoted, note = gate_decision(metrics["current"], metrics["candidate"], cfg.max_reference_drop)
-        (out_dir / "metrics.json").write_text(json.dumps({**metrics, "promoted": promoted, "note": note}, indent=2))
+        (staging_dir / "metrics.json").write_text(json.dumps({**metrics, "promoted": promoted, "note": note},
+                                                             indent=2))
+        entry = registry.register(
+            staging_dir, notes=f"retrain run {run_id} from {current_version}: {note}",
+            metrics={"reference_acc": metrics["candidate"]["reference"],
+                     "feedback_test_acc": metrics["candidate"]["feedback_test"], "promoted": promoted},
+            preprocess=current.preprocess, source=f"retrain run {run_id}", git_commit=current_git_commit())
+        candidate_version = entry["version"]
+        metrics["candidate"]["version"] = candidate_version
         if promoted:
-            promote(cfg.models_dir, out_dir, candidate_version)
+            registry.set_active(candidate_version, by=f"retrain run {run_id}")
         outcome = RUN_PROMOTED if promoted else RUN_REJECTED
         logger.info("Candidate %s %s: %s | %s", candidate_version, outcome.upper(), note,
                     json.dumps({k: metrics[k] for k in ("current", "candidate")}))
@@ -160,6 +173,8 @@ def run(cfg: Config, force: bool = False) -> dict:
         logger.exception("Retrain run %d failed", run_id)
         raise
     finally:
+        if staging_dir is not None:
+            shutil.rmtree(staging_dir, ignore_errors=True)
         store.finish_run(run_id, outcome, candidate_version, metrics, note)
 
 

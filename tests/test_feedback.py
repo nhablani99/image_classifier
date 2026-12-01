@@ -1,6 +1,5 @@
 import io
 import random
-import shutil
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -12,10 +11,7 @@ from PIL import Image
 from app import app
 from feedback_store import (DISCARDED, LABELED, LOW_CONFIDENCE, PENDING, RANDOM_SAMPLE, RUN_FAILED, RUN_PROMOTED,
                             RUN_REJECTED, RUN_SKIPPED, SKIPPED, FeedbackStore, sampling_reason)
-from model_registry import ModelHolder, promote
 
-ROOT = Path(__file__).resolve().parent.parent
-MODEL_DIR = ROOT / "data" / "2026-11-27_03-12-17"
 PROBS = {"call": 0.5, "fist": 0.3, "palm": 0.2}
 
 
@@ -123,31 +119,11 @@ def test_store_upgrades_old_retrain_runs_table(tmp_path):
     assert store.last_trained_run_started_at() > 0
 
 
-# Checks the holder serves the default model, then reloads when current.json is promoted.
-def test_model_holder_reloads_on_promote(tmp_path):
-    registry = tmp_path / "models"
-    holder = ModelHolder(registry, MODEL_DIR)
-    assert holder.get().version == MODEL_DIR.name
-    new_dir = tmp_path / "v2"
-    shutil.copytree(MODEL_DIR, new_dir, ignore=shutil.ignore_patterns("*.pth", "*.data"))
-    promote(registry, new_dir, "v2")
-    assert holder.get().version == "v2"
-
-
-# Checks a broken promoted model doesn't replace the working one.
-def test_model_holder_keeps_old_model_if_new_is_broken(tmp_path):
-    registry = tmp_path / "models"
-    holder = ModelHolder(registry, MODEL_DIR)
-    (tmp_path / "broken").mkdir()
-    promote(registry, tmp_path / "broken", "broken")
-    assert holder.get().version == MODEL_DIR.name
-
-
 # Yields a client that logs every prediction, so labeling endpoints have something to serve.
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def client(tmp_path, monkeypatch, models_dir):
     monkeypatch.setenv("FEEDBACK_DIR", str(tmp_path / "feedback"))
-    monkeypatch.setenv("MODELS_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("MODELS_DIR", str(models_dir))
     monkeypatch.setenv("LOW_CONFIDENCE_THRESHOLD", "1.01")
     monkeypatch.setenv("RANDOM_LOG_RATE", "0")
     monkeypatch.delenv("LABEL_TOKEN", raising=False)

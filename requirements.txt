@@ -30,6 +30,9 @@ setuptools==81.0.0
 fastapi==0.165.0
 uvicorn==0.55.0
 python-multipart==0.0.34
+# Model registry: locks manifest.json across processes (already installed as a torch dependency; pinned because
+# model_registry.py imports it directly)
+filelock==4.3.1
 
 # Testing
 pytest==9.2.0
