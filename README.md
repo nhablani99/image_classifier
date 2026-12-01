@@ -3,6 +3,8 @@
 A hand gesture image classifier built with PyTorch and [timm](https://github.com/huggingface/pytorch-image-models), trained on a 19-class subset of the HaGRID dataset.
 
 > **Status:** trained (99.4% validation accuracy), served via FastAPI + ONNX, with a label-and-retrain loop.
+>
+> **Live demo:** [nhablani-hand-gesture-classifier.hf.space](https://nhablani-hand-gesture-classifier.hf.space) ([Space page](https://huggingface.co/spaces/nhablani/hand-gesture-classifier))
 
 ![The upload page classifying a "mute" gesture at 99.8%, with the Grad-CAM heatmap concentrated on the raised finger](docs/screenshot.png)
 
@@ -92,6 +94,25 @@ By default `/predict` also returns a [Grad-CAM](https://arxiv.org/abs/1610.02391
 ```
 
 The overlay is the upright original photo (long side capped at 640 px) with the heatmap blended on top. Pass `explain=false` to skip it: it costs an extra PyTorch pass and enlarges the response. ONNX Runtime can't compute gradients, so the heatmap comes from the PyTorch checkpoint (`*.pth`) in the same model folder. Versions without one return no `gradcam` field. The heatmap is coarse: the last conv block is 1/32 of the input size (9×13 cells for a 288×416 input).
+
+### Hugging Face Spaces
+
+The [live demo](https://huggingface.co/spaces/nhablani/hand-gesture-classifier) is a Docker Space built from the `Dockerfile`. The build installs CPU-only PyTorch and the serving dependencies (`requirements-serve.txt`, pinned through `-c requirements.txt`). It then downloads the model from the `test-model-2026-11-27` release, checks it against `tests/model_files.sha256`, and registers and activates it as `v1`. A model that fails its smoke test fails the build, so it never reaches the running Space.
+
+The demo is configured for the public:
+
+- **Uploads are not stored.** `LOW_CONFIDENCE_THRESHOLD=0` and `RANDOM_LOG_RATE=0` are set in the `Dockerfile`, so nothing is logged for labeling. The Space's disk is wiped on restart anyway, so the retrain loop wouldn't work there.
+- **`/label` is locked** by a `LABEL_TOKEN` Space secret.
+- **Model switching is off.** `ADMIN_API_KEY` is unset, so those endpoints return 503.
+
+Try the image locally, then publish the working tree to the Space:
+
+```bash
+docker build -t gesture-classifier . && docker run --rm -p 7860:7860 gesture-classifier   # http://localhost:7860
+deploy/hf-space/push.sh                                                                   # needs `hf auth login`
+```
+
+`push.sh` uploads only the files the build needs, with `deploy/hf-space/README.md` as the Space's README. Spaces read their settings (SDK, port, license) from that file's front matter.
 
 ## Model versions
 
