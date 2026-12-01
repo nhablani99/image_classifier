@@ -74,6 +74,8 @@ Settings (environment variables): `MODEL_DIR` (initial model folder), `MODELS_DI
 
    The new model is promoted only if reference accuracy drops at most 0.5 points **and** held-out feedback accuracy doesn't drop **and** it improves at least one of them. The API picks up a promoted model without a restart. Each run's numbers are in `data/models/<version>/metrics.json` and the log in `data/models/retrain.log`.
 
+   Promoted and rejected runs use up their labels: only labels added afterwards count toward the next 100. A run that fails partway (for example, out of memory) doesn't, so the next night retries with the same labels.
+
 Run once by hand with `venv/bin/python retrain.py` (add `--force` to ignore the 100-label threshold).
 
 **Schedule (macOS launchd):**

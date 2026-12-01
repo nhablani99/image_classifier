@@ -95,6 +95,31 @@ def test_run_skips_below_label_threshold(tiny_env):
     assert result["status"] == "skipped"
 
 
+# Checks a run that crashes mid-way leaves its labels counted as new, so the next run retries instead of skipping.
+def test_failed_run_does_not_consume_labels(tiny_env, monkeypatch):
+    cfg, _ = tiny_env
+
+    # Stands in for fine-tuning failing partway, e.g. MPS running out of memory.
+    def crash(*args, **kwargs):
+        raise RuntimeError("simulated out of memory")
+
+    monkeypatch.setattr("retrain.fine_tune", crash)
+    with pytest.raises(RuntimeError):
+        run(cfg)
+    # Still broken, but the second run must try again rather than skip with "0 new labels".
+    with pytest.raises(RuntimeError):
+        run(cfg)
+
+
+# Checks the "no training split" early exit doesn't use up labels either.
+def test_run_without_training_split_does_not_consume_labels(tiny_env, monkeypatch):
+    cfg, _ = tiny_env
+    monkeypatch.setattr("retrain.split_feedback", lambda samples: ([], [s for _, s in samples]))
+    first, second = run(cfg), run(cfg)
+    assert first["status"] == second["status"] == "skipped"
+    assert first["reason"] == second["reason"] == "no feedback images in the training split"
+
+
 # Runs a full retrain cycle end to end on CPU and checks the artifacts and bookkeeping.
 def test_run_end_to_end(tiny_env, monkeypatch):
     cfg, store = tiny_env

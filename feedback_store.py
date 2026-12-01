@@ -19,6 +19,11 @@ PENDING, LABELED, SKIPPED, DISCARDED = "pending", "labeled", "skipped", "discard
 
 LOW_CONFIDENCE, RANDOM_SAMPLE = "low_confidence", "random_sample"
 
+RUN_PROMOTED, RUN_REJECTED, RUN_FAILED, RUN_SKIPPED = "promoted", "rejected", "failed", "skipped"
+RUN_OUTCOMES = (RUN_PROMOTED, RUN_REJECTED, RUN_FAILED, RUN_SKIPPED)
+# Only these runs actually trained on their labels; after a failed or skipped run the same labels are retried.
+TRAINED_OUTCOMES = (RUN_PROMOTED, RUN_REJECTED)
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS predictions (
     id            TEXT PRIMARY KEY,      -- sha256 of image bytes
@@ -42,7 +47,8 @@ CREATE TABLE IF NOT EXISTS retrain_runs (
     candidate_version TEXT,
     promoted          INTEGER NOT NULL DEFAULT 0,
     metrics_json      TEXT,
-    note              TEXT
+    note              TEXT,
+    outcome           TEXT                   -- promoted | rejected | failed | skipped; NULL while running
 );
 """
 
@@ -82,6 +88,9 @@ class FeedbackStore:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            # Databases created before the outcome column existed need it added; CREATE TABLE IF NOT EXISTS won't.
+            if "outcome" not in {row["name"] for row in conn.execute("PRAGMA table_info(retrain_runs)")}:
+                conn.execute("ALTER TABLE retrain_runs ADD COLUMN outcome TEXT")
 
     # Yields a short-lived connection that commits on success, rolls back on error, and is always closed.
     # One per call keeps this safe across FastAPI worker threads. (sqlite3's own `with conn:` commits but never closes.)
@@ -189,15 +198,20 @@ class FeedbackStore:
             return conn.execute("INSERT INTO retrain_runs (started_at, labels_used) VALUES (?, ?)",
                                 (time.time(), labels_used)).lastrowid
 
-    # Records the outcome of a retrain run.
-    def finish_run(self, run_id: int, candidate_version: str | None, promoted: bool, metrics: dict, note: str) -> None:
+    # Records how a retrain run ended; outcome must be one of RUN_OUTCOMES.
+    def finish_run(self, run_id: int, outcome: str, candidate_version: str | None, metrics: dict, note: str) -> None:
+        if outcome not in RUN_OUTCOMES:
+            raise ValueError(f"Invalid run outcome {outcome!r}")
         with self._connect() as conn:
-            conn.execute("UPDATE retrain_runs SET finished_at = ?, candidate_version = ?, promoted = ?, "
+            conn.execute("UPDATE retrain_runs SET finished_at = ?, outcome = ?, candidate_version = ?, promoted = ?, "
                          "metrics_json = ?, note = ? WHERE id = ?",
-                         (time.time(), candidate_version, int(promoted), json.dumps(metrics), note, run_id))
+                         (time.time(), outcome, candidate_version, int(outcome == RUN_PROMOTED),
+                          json.dumps(metrics), note, run_id))
 
-    # Returns the start time of the most recent finished run, or 0 if there has been none.
-    def last_run_started_at(self) -> float:
+    # Returns the start time of the most recent run that trained on its labels (promoted or rejected), or 0 if none.
+    def last_trained_run_started_at(self) -> float:
+        placeholders = ",".join("?" * len(TRAINED_OUTCOMES))
         with self._connect() as conn:
-            row = conn.execute("SELECT MAX(started_at) FROM retrain_runs WHERE finished_at IS NOT NULL").fetchone()
+            row = conn.execute(f"SELECT MAX(started_at) FROM retrain_runs WHERE outcome IN ({placeholders})",
+                               TRAINED_OUTCOMES).fetchone()
         return row[0] or 0.0

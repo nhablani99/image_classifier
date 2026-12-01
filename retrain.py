@@ -30,7 +30,7 @@ from PIL import Image
 
 from app import image_to_input
 from export_onnx import export_onnx
-from feedback_store import FeedbackStore
+from feedback_store import RUN_FAILED, RUN_PROMOTED, RUN_REJECTED, RUN_SKIPPED, FeedbackStore
 from model_registry import LoadedModel, current_model_dir, load_model_dir, promote
 from train import Sample, fine_tune, hagrid_samples, load_checkpoint, split_hagrid, stable_bucket
 
@@ -100,19 +100,21 @@ def training_mix(feedback_train: list[Sample], replay_pool: list[Sample], cfg: C
 def run(cfg: Config, force: bool = False) -> dict:
     store = FeedbackStore(cfg.feedback_dir)
     purged = store.purge(cfg.retention_days)
-    new_labels = store.labels_since(store.last_run_started_at())
-    logger.info("Purged %d expired images; %d new labels since last run", purged, new_labels)
+    new_labels = store.labels_since(store.last_trained_run_started_at())
+    logger.info("Purged %d expired images; %d new labels since the last run that trained", purged, new_labels)
     if new_labels < cfg.min_new_labels and not force:
         return {"status": "skipped", "reason": f"{new_labels} new labels < {cfg.min_new_labels}", "purged": purged}
 
     labeled = store.labeled()
     fb_train, fb_test = split_feedback([(p.id, Sample(store.image_path(p), p.label)) for p in labeled])
     run_id = store.start_run(labels_used=len(labeled))
-    candidate_version, promoted, metrics, note = None, False, {}, ""
+    candidate_version, metrics, note = None, {}, ""
+    # Stays RUN_FAILED unless a path below finishes normally, so a crash never uses up the labels.
+    outcome = RUN_FAILED
     try:
         if not fb_train:
-            note = "no feedback images in the training split"
-            return {"status": "skipped", "reason": note}
+            outcome, note = RUN_SKIPPED, "no feedback images in the training split"
+            return {"status": outcome, "reason": note}
 
         current_dir, current_version = current_model_dir(cfg.models_dir, cfg.default_model_dir)
         current = load_model_dir(current_dir, current_version)
@@ -149,16 +151,16 @@ def run(cfg: Config, force: bool = False) -> dict:
         (out_dir / "metrics.json").write_text(json.dumps({**metrics, "promoted": promoted, "note": note}, indent=2))
         if promoted:
             promote(cfg.models_dir, out_dir, candidate_version)
-        logger.info("Candidate %s %s: %s | %s", candidate_version, "PROMOTED" if promoted else "rejected", note,
+        outcome = RUN_PROMOTED if promoted else RUN_REJECTED
+        logger.info("Candidate %s %s: %s | %s", candidate_version, outcome.upper(), note,
                     json.dumps({k: metrics[k] for k in ("current", "candidate")}))
-        return {"status": "promoted" if promoted else "rejected", "reason": note, "version": candidate_version,
-                "metrics": metrics}
+        return {"status": outcome, "reason": note, "version": candidate_version, "metrics": metrics}
     except Exception as exc:
         note = f"failed: {exc!r}"
         logger.exception("Retrain run %d failed", run_id)
         raise
     finally:
-        store.finish_run(run_id, candidate_version, promoted, metrics, note)
+        store.finish_run(run_id, outcome, candidate_version, metrics, note)
 
 
 # Parses arguments, takes a lock so overlapping runs can't happen, and runs one cycle.

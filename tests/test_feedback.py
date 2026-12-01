@@ -1,6 +1,8 @@
 import io
 import random
 import shutil
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -8,8 +10,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app import app
-from feedback_store import (DISCARDED, LABELED, LOW_CONFIDENCE, PENDING, RANDOM_SAMPLE, SKIPPED,
-                            FeedbackStore, sampling_reason)
+from feedback_store import (DISCARDED, LABELED, LOW_CONFIDENCE, PENDING, RANDOM_SAMPLE, RUN_FAILED, RUN_PROMOTED,
+                            RUN_REJECTED, RUN_SKIPPED, SKIPPED, FeedbackStore, sampling_reason)
 from model_registry import ModelHolder, promote
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -88,14 +90,37 @@ def test_purge_keeps_labeled(store):
     assert store.get(ids[1]) is None and not paths[1].exists() and not paths[2].exists()
 
 
-# Checks labels_since and retrain-run bookkeeping drive the retrain trigger.
-def test_labels_since_last_run(store):
+# Checks only runs that trained and evaluated a candidate use up labels; failed and skipped runs leave them new.
+@pytest.mark.parametrize("outcome, consumed", [
+    (RUN_PROMOTED, True), (RUN_REJECTED, True), (RUN_FAILED, False), (RUN_SKIPPED, False),
+])
+def test_labels_since_last_trained_run(store, outcome, consumed):
     image_id = store.log_prediction(png_bytes(), "png", PROBS, "v1", LOW_CONFIDENCE)
     store.set_status(image_id, LABELED, "call")
-    assert store.labels_since(store.last_run_started_at()) == 1
+    assert store.labels_since(store.last_trained_run_started_at()) == 1
     run = store.start_run(labels_used=1)
-    store.finish_run(run, "v2", promoted=False, metrics={}, note="test")
-    assert store.labels_since(store.last_run_started_at()) == 0
+    store.finish_run(run, outcome, "v2", metrics={}, note="test")
+    assert store.labels_since(store.last_trained_run_started_at()) == (0 if consumed else 1)
+
+
+# Checks an unknown run outcome is rejected rather than silently stored.
+def test_finish_run_rejects_unknown_outcome(store):
+    with pytest.raises(ValueError):
+        store.finish_run(store.start_run(labels_used=0), "exploded", None, metrics={}, note="")
+
+
+# Checks a database created before the outcome column existed is upgraded in place.
+def test_store_upgrades_old_retrain_runs_table(tmp_path):
+    root = tmp_path / "fb"
+    root.mkdir()
+    with closing(sqlite3.connect(root / "feedback.db")) as conn:
+        conn.execute("CREATE TABLE retrain_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, started_at REAL NOT NULL, "
+                     "finished_at REAL, labels_used INTEGER NOT NULL, candidate_version TEXT, "
+                     "promoted INTEGER NOT NULL DEFAULT 0, metrics_json TEXT, note TEXT)")
+        conn.commit()
+    store = FeedbackStore(root)
+    store.finish_run(store.start_run(labels_used=0), RUN_REJECTED, "v2", metrics={}, note="")
+    assert store.last_trained_run_started_at() > 0
 
 
 # Checks the holder serves the default model, then reloads when current.json is promoted.
