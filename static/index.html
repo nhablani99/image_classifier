@@ -196,7 +196,7 @@
 </main>
 
 <footer>
-  <p>Uploads the model is unsure about, and a small random sample of others, may be stored and reviewed to improve the model. They are deleted after 30 days unless used for training.</p>
+  <p id="privacy">Uploads the model is unsure about, and a small random sample of others, may be stored and reviewed to improve the model. They are deleted after 30 days unless used for training.</p>
 </footer>
 
 <script>
@@ -329,6 +329,10 @@ drop.addEventListener("drop", e => classify(e.dataTransfer.files[0]));
 showIntro();
 fetch("/health").then(r => r.json()).then(h => {
   if (h.num_classes) { numClasses = h.num_classes; if (!previewUrl) showIntro(); }
+  // Only an explicit false relaxes the notice; if /health fails or is older, the cautious wording stays.
+  if (h.uploads_stored === false) {
+    document.getElementById("privacy").textContent = "Photos are classified and then discarded. Nothing you upload is stored.";
+  }
 }).catch(() => {});
 </script>
 </body>

@@ -1,0 +1,20 @@
+# Keep the build context to the serving code: the model is downloaded during the build, not copied in.
+.git/
+.github/
+venv/
+data/
+debug/
+docs/
+deploy/
+tests/*
+!tests/model_files.sha256
+.playwright-mcp/
+.impeccable/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*.ipynb
+*.jpg
+.env
+.env.*
+.DS_Store

@@ -1,0 +1,13 @@
+# What app.py needs at runtime (used by the Dockerfile for the Hugging Face Space).
+# Versions are not repeated here: install with `-c requirements.txt` so this file can't drift from the main pins.
+numpy
+pillow
+onnxruntime
+timm
+# gradcam.py uses matplotlib's colormaps for the heatmap overlay.
+matplotlib
+fastapi
+uvicorn
+python-multipart
+filelock
+# torch and torchvision (a timm dependency) are installed separately from PyTorch's CPU-only index.

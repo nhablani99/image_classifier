@@ -12,7 +12,8 @@ from PIL import Image
 
 from app import app
 from feedback_store import (DISCARDED, LABELED, LOW_CONFIDENCE, PENDING, RANDOM_SAMPLE, RUN_FAILED, RUN_PROMOTED,
-                            RUN_REJECTED, RUN_SKIPPED, SKIPPED, FeedbackStore, sampling_reason)
+                            RUN_REJECTED, RUN_SKIPPED, SKIPPED, FeedbackStore, sampling_reason,
+                            uploads_may_be_stored)
 
 ROOT = Path(__file__).resolve().parent.parent
 PROBS = {"call": 0.5, "fist": 0.3, "palm": 0.2}
@@ -37,6 +38,15 @@ def test_sampling_reason():
     assert sampling_reason(0.59, 0.6, 0.0, rng) == LOW_CONFIDENCE
     assert sampling_reason(0.6, 0.6, 0.0, rng) is None
     assert sampling_reason(0.99, 0.6, 1.0, rng) == RANDOM_SAMPLE
+
+
+# Checks uploads_may_be_stored agrees with sampling_reason at the extremes: whether anything at all can ever be logged.
+@pytest.mark.parametrize("threshold, rate", [(0.0, 0.0), (0.6, 0.0), (0.0, 0.02), (0.6, 0.02)])
+def test_uploads_may_be_stored_matches_sampling_reason(threshold, rate):
+    rng = random.Random(0)
+    # Confidence 0 is the likeliest to be logged; 20,000 draws find a 2% random sample with near certainty.
+    ever_logged = any(sampling_reason(0.0, threshold, rate, rng) for _ in range(20000))
+    assert uploads_may_be_stored(threshold, rate) is ever_logged
 
 
 # Checks the random sample rate is roughly honoured.
