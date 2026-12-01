@@ -15,6 +15,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from filelock import FileLock
+
 PENDING, LABELED, SKIPPED, DISCARDED = "pending", "labeled", "skipped", "discarded"
 
 LOW_CONFIDENCE, RANDOM_SAMPLE = "low_confidence", "random_sample"
@@ -85,7 +87,12 @@ class FeedbackStore:
         self.images_dir = self.root / "images"
         self.images_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.root / "feedback.db"
-        with self._connect() as conn:
+        # One process at a time sets the database up. Several uvicorn workers starting together on a fresh database
+        # would otherwise all switch it to WAL at once: each holds a read lock while waiting for the others' to go,
+        # so SQLite fails all but one instantly with "database is locked", ignoring the busy timeout (waiting could
+        # never succeed). The first process through converts it; for the rest the WAL pragma is a lock-free no-op.
+        # The lock also stops two processes both adding the outcome column below.
+        with FileLock(str(self.root / "feedback.db.init.lock"), timeout=30), self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
             # Databases created before the outcome column existed need it added; CREATE TABLE IF NOT EXISTS won't.

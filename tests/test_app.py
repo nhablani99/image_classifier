@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app import app, image_to_input, resize_for_inference, top_k_predictions
+from conftest import clone_registry
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_IMAGE = ROOT / "pexels-elina-volkova-16191659.jpg"
@@ -15,11 +16,11 @@ SAMPLE_IMAGE = ROOT / "pexels-elina-volkova-16191659.jpg"
 
 # Yields a TestClient with the real model loaded, and feedback/registry dirs isolated in a temp folder.
 @pytest.fixture(scope="module")
-def client(tmp_path_factory):
+def client(tmp_path_factory, registry_template):
     tmp = tmp_path_factory.mktemp("api")
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("FEEDBACK_DIR", str(tmp / "feedback"))
-        mp.setenv("MODELS_DIR", str(tmp / "models"))
+        mp.setenv("MODELS_DIR", str(clone_registry(registry_template, tmp / "models")))
         mp.setenv("RANDOM_LOG_RATE", "0")
         mp.delenv("LABEL_TOKEN", raising=False)
         with TestClient(app) as c:

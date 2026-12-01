@@ -12,20 +12,19 @@ from gradcam import grad_cam, normalize_pixels, render_overlay, target_layer
 from model_registry import load_model_dir, load_torch_model
 
 ROOT = Path(__file__).resolve().parent.parent
-MODEL_DIR = ROOT / "data" / "2026-11-27_03-12-17"
 SAMPLE_IMAGE = ROOT / "pexels-elina-volkova-16191659.jpg"
 
 
 # Loads the PyTorch twin of the live model once for the module.
 @pytest.fixture(scope="module")
-def model():
-    return load_torch_model(MODEL_DIR, 19)
+def model(trained_model_dir):
+    return load_torch_model(trained_model_dir, 19)
 
 
 # Loads the class names that go with the model.
 @pytest.fixture(scope="module")
-def class_names():
-    return load_model_dir(MODEL_DIR).class_names
+def class_names(trained_model_dir):
+    return load_model_dir(trained_model_dir).class_names
 
 
 # Preprocesses a PIL image exactly as the API does and normalizes it for the PyTorch model.

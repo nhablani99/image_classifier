@@ -1,0 +1,7 @@
+# SHA-256 of the trained model the tests load (CI downloads these files from the test-model-2026-11-27 release).
+# Check with: grep -v '^#' tests/model_files.sha256 | sha256sum --check --strict   (macOS: shasum -a 256 --check)
+61a4a54a857ab4500be4d88e7899158e35c6f12ec19effcaaaf6b00530c89cdd  data/2026-11-27_03-12-17/hagrid-classification-512p-no-gesture-150k-zip-classes.json
+84196c910e9440a3881f267cd2fa76ceee41e442a0d218e88e4788575fac8e1b  data/2026-11-27_03-12-17/hagrid-classification-512p-no-gesture-150k-zip-resnet18d.onnx
+ac33f0b7ed23957e079c164498cb478a428d017ccf3f826519d4587f330c3011  data/2026-11-27_03-12-17/hagrid-classification-512p-no-gesture-150k-zip-resnet18d.onnx.data
+31476c221fad7941a61e91df29876b914f3e281db4b191e78f73ac165e1a270f  data/2026-11-27_03-12-17/resnet18d.ra2_in1k.pth
+2407571c7f76ef7530ac2d6c066d0eec79a03fe30cc25eb7160d2557e7893c55  data/2026-11-27_03-12-17/training_metadata.json
