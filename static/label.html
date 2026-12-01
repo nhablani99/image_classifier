@@ -4,58 +4,148 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Label gestures</title>
+<link rel="icon" href="data:,">
 <style>
+  /* Same drafting palette as the upload page: warm paper, ink hairlines, no accent color. */
   :root {
-    --bg: #f6f6f4; --surface: #ffffff; --text: #1c1c1a; --muted: #6b6b66;
-    --border: #dcdcd6; --accent: #2457c5; --accent-text: #ffffff; --danger: #b3261e;
+    --paper: #f7f4ee; --card: #fdfbf7; --raised: #efe9df;
+    --ink: #1f1b16; --ink-2: #5e554a; --ink-3: #7b7266;
+    --line: rgba(31, 27, 22, .10); --line-2: rgba(31, 27, 22, .26);
+    --danger: #b3261e;
+    --sans: "Helvetica Neue", ui-sans-serif, system-ui, -apple-system, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --ease: cubic-bezier(.22, 1, .36, 1);
+    color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #161615; --surface: #20201e; --text: #ececea; --muted: #9a9a94;
-            --border: #3a3a36; --accent: #7fa4f5; --accent-text: #0e1a33; --danger: #f2a49e; }
+    :root {
+      --paper: #161513; --card: #1c1a18; --raised: #262421;
+      --ink: #efe9de; --ink-2: #aaa398; --ink-3: #8a847a;
+      --line: rgba(239, 233, 222, .08); --line-2: rgba(239, 233, 222, .24);
+      --danger: #f2a49e;
+    }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.45 system-ui, -apple-system, sans-serif; }
-  main { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
-  header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; }
-  h1 { font-size: 20px; margin: 0; }
-  .counts { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; margin-top: 20px; }
-  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }
-  .frame { background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
-           display: flex; align-items: center; justify-content: center; min-height: 360px; overflow: hidden; }
-  .frame img { max-width: 100%; max-height: 70vh; display: block; }
-  .meta { color: var(--muted); font-size: 13px; margin-top: 8px; }
-  h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
-  .guesses, .all { display: grid; gap: 6px; }
-  .all { grid-template-columns: 1fr 1fr; margin-top: 20px; }
-  button { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
-           border-radius: 6px; padding: 8px 10px; text-align: left; cursor: pointer;
-           display: flex; justify-content: space-between; gap: 8px; }
-  button:hover { border-color: var(--accent); }
-  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .guesses button { padding: 10px 12px; }
-  .guesses button:first-child { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-  kbd { font: 12px ui-monospace, monospace; opacity: .75; }
-  .row { display: flex; gap: 6px; margin-top: 20px; }
-  .row button { flex: 1; justify-content: center; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); }
+  .mono { font-family: var(--mono); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--ink-3); }
+
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
+         max-width: 1280px; margin: 0 auto; padding: 24px 32px 0; }
+  .brand { font-size: 15px; font-weight: 500; margin: 0; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 48px; align-items: start;
+            max-width: 1280px; margin: 0 auto; padding: 24px 32px 48px; }
+
+  /* The sheet: one drawing view of the logged upload */
+  .sheet { background: var(--card); border: 1px solid var(--line-2); border-radius: 12px; }
+  .sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+                min-height: 48px; padding: 0 16px; border-top: 1px solid var(--line); }
+  .stage { position: relative; display: flex; align-items: center; justify-content: center;
+           min-height: clamp(420px, 64vh, 680px); padding: 56px 48px 48px 72px; }
+  .blank { position: absolute; inset: 24px; display: flex; align-items: center; justify-content: center; text-align: center; }
+  .crop { position: absolute; width: 16px; height: 16px; border: 0 solid var(--ink-2); }
+  .crop.tl { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
+  .crop.tr { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
+  .crop.bl { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
+  .crop.br { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
+  .blank p { margin: 0; color: var(--ink-2); }
+  .blank p.error { color: var(--danger); }
+
+  .figure { position: relative; margin: 0; }
+  .figure img { display: block; max-width: 100%; max-height: min(64vh, 600px); border: 1px solid var(--line-2); }
+  .dim { position: absolute; color: var(--ink-2); pointer-events: none; }
+  .dim-h { left: 0; right: 0; bottom: calc(100% + 3px); height: 29px; }
+  .dim-h::before { content: ""; position: absolute; left: 0; right: 0; top: 8px; border-top: 1px solid currentColor; }
+  .dim-h .ext { position: absolute; top: 3px; bottom: 0; width: 0; border-left: 1px solid var(--line-2); }
+  .dim-h .ext:first-of-type { left: 0; } .dim-h .ext:last-of-type { right: 0; }
+  .dim-h .arrow { position: absolute; top: 5px; width: 0; height: 0;
+                  border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; }
+  .dim-h .arrow.a { left: 0; border-right: 7px solid currentColor; }
+  .dim-h .arrow.b { right: 0; border-left: 7px solid currentColor; }
+  .dim-h .val { position: absolute; left: 50%; top: 0; transform: translateX(-50%); padding: 0 8px; background: var(--card); }
+  .dim-v { top: 0; bottom: 0; right: calc(100% + 3px); width: 29px; }
+  .dim-v::before { content: ""; position: absolute; top: 0; bottom: 0; left: 8px; border-left: 1px solid currentColor; }
+  .dim-v .ext { position: absolute; left: 3px; right: 0; height: 0; border-top: 1px solid var(--line-2); }
+  .dim-v .ext:first-of-type { top: 0; } .dim-v .ext:last-of-type { bottom: 0; }
+  .dim-v .arrow { position: absolute; left: 5px; width: 0; height: 0;
+                  border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; }
+  .dim-v .arrow.a { top: 0; border-bottom: 7px solid currentColor; }
+  .dim-v .arrow.b { bottom: 0; border-top: 7px solid currentColor; }
+  .dim-v .val { position: absolute; top: 50%; left: 8px; transform: translate(-50%, -50%) rotate(-90deg);
+                padding: 0 8px; background: var(--card); white-space: nowrap; }
+
+  /* Decision panel */
+  .panel { padding-top: 8px; }
+  .label { font-size: 13px; line-height: 20px; color: var(--ink-2); margin: 0 0 8px; }
+  .group + .group { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .guesses, .all { display: grid; gap: 4px; }
+  .all { grid-template-columns: 1fr 1fr; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  button { font: 400 14px/20px var(--sans); color: var(--ink); background: var(--card); border: 1px solid var(--line-2);
+           border-radius: 8px; height: 36px; padding: 0 12px; text-align: left; cursor: pointer;
+           display: flex; align-items: center; gap: 12px;
+           transition: background-color 150ms var(--ease), border-color 150ms var(--ease), transform 120ms var(--ease); }
+  button:hover { background: var(--raised); border-color: var(--ink-2); }
+  button:active { transform: scale(.98); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .guesses button { height: 40px; }
+  .guesses .name, .row .name { flex: 1; }
+  .conf { color: var(--ink-2); }
+  .row button { justify-content: space-between; }
   .danger { color: var(--danger); }
-  .empty, .error { padding: 48px 0; text-align: center; color: var(--muted); }
-  .error { color: var(--danger); }
+  /* Keycaps: the hint for the keyboard shortcut that does the same thing */
+  kbd { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 20px; height: 20px;
+        padding: 0 4px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px;
+        font: 11px/1 var(--mono); color: var(--ink-2); background: var(--paper); }
+
+  @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  @media (max-width: 900px) {
+    .bar, .layout { padding-left: 16px; padding-right: 16px; }
+    .layout { grid-template-columns: 1fr; gap: 32px; }
+    .stage { min-height: 320px; padding: 48px 24px 32px 48px; }
+    .blank { inset: 16px; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>Label gestures</h1>
-    <span class="counts" id="counts"></span>
-  </header>
-  <div id="content"></div>
+<header class="bar">
+  <h1 class="brand">Label gestures</h1>
+  <span class="mono muted" id="counts"></span>
+</header>
+
+<main class="layout" id="layout">
+  <section class="sheet" aria-label="Logged upload">
+    <div class="stage">
+      <div class="blank" id="blank">
+        <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+        <p id="message">Loading…</p>
+      </div>
+      <figure class="figure" id="figure" hidden>
+        <img id="photo" alt="Logged upload">
+        <div class="dim dim-h" aria-hidden="true"><i class="ext"></i><i class="arrow a"></i><span class="val mono" id="dimW"></span><i class="arrow b"></i><i class="ext"></i></div>
+        <div class="dim dim-v" aria-hidden="true"><i class="ext"></i><i class="arrow a"></i><span class="val mono" id="dimH"></span><i class="arrow b"></i><i class="ext"></i></div>
+      </figure>
+    </div>
+    <div class="sheet-foot mono muted">
+      <span id="meta"></span>
+      <span id="size"></span>
+    </div>
+  </section>
+
+  <aside class="panel" id="panel" hidden></aside>
 </main>
+
 <script>
-const content = document.getElementById("content");
-const countsEl = document.getElementById("counts");
+const $ = id => document.getElementById(id);
+const panel = $("panel");
+const photo = $("photo");
 let current = null;
+
+// Turns a class id like "peace_inverted" into "peace inverted" for display; the id itself is what gets saved.
+const pretty = c => c.replace(/_/g, " ");
+// Formats a 0-1 probability as a percentage with one decimal.
+const pct = p => `${(p * 100).toFixed(1)}%`;
 
 // Returns request headers, including the label token if the server requires one.
 function headers() {
@@ -71,50 +161,74 @@ function promptForToken() {
   return !!t;
 }
 
+// Replaces the drawing view with a message (empty queue, loading or an error) and hides the panel.
+function showMessage(text, isError = false) {
+  $("figure").hidden = true;
+  $("blank").hidden = false;
+  $("message").textContent = text;
+  $("message").className = isError ? "error" : "";
+  $("meta").textContent = "";
+  $("size").textContent = "";
+  panel.hidden = true;
+}
+
 // Fetches the next image to label and renders it.
 async function loadNext() {
   const res = await fetch("/api/feedback/next", { headers: headers() });
   if (res.status === 401 && promptForToken()) return loadNext();
-  if (!res.ok) { content.innerHTML = `<p class="error">Could not load (${res.status}).</p>`; return; }
+  if (!res.ok) return showMessage(`Could not load (${res.status})`, true);
   const data = await res.json();
   const c = data.counts;
-  countsEl.textContent = `${c.pending} to label · ${c.labeled} labeled · ${c.skipped} skipped · ${c.discarded} discarded`;
+  $("counts").textContent = `${c.pending} to label · ${c.labeled} labeled · ${c.skipped} skipped · ${c.discarded} discarded`;
   current = data.item;
-  if (!current) { content.innerHTML = `<p class="empty">Nothing to label right now.</p>`; return; }
+  if (!current) return showMessage("Nothing to label right now");
   render(current, data.classes);
 }
 
-// Renders the image, the model's top guesses, and every class as a button.
+// Renders the image, the model's top guesses (all styled alike, so they don't nudge the answer), and every other class.
 function render(item, classes) {
-  const pct = p => `${(p * 100).toFixed(1)}%`;
   const guessed = new Set(item.guesses.map(g => g.class));
-  content.innerHTML = `
-    <div class="layout">
-      <div>
-        <div class="frame"><img src="${item.image_url}" alt="Logged upload"></div>
-        <p class="meta">${item.reason === "low_confidence" ? "Low confidence" : "Random sample"} · model ${item.model_version}</p>
+  const others = classes.filter(c => !guessed.has(c)).sort();
+  panel.innerHTML = `
+    <div class="group">
+      <p class="label">Model's guesses</p>
+      <div class="guesses">${item.guesses.map((g, i) => `
+        <button data-label="${g.class}"><kbd>${i + 1}</kbd><span class="name">${pretty(g.class)}</span><span class="conf mono">${pct(g.confidence)}</span></button>`).join("")}
       </div>
-      <div>
-        <h2>Model's guesses</h2>
-        <div class="guesses">${item.guesses.map((g, i) =>
-          `<button data-label="${g.class}"><span>${g.class}</span><kbd>${i + 1} · ${pct(g.confidence)}</kbd></button>`).join("")}</div>
-        <div class="all">${classes.filter(c => !guessed.has(c)).map(c =>
-          `<button data-label="${c}"><span>${c}</span></button>`).join("")}</div>
-        <div class="row">
-          <button data-action="skip">Unsure <kbd>S</kbd></button>
-          <button data-action="discard" class="danger">Not usable <kbd>D</kbd></button>
-        </div>
+    </div>
+    <div class="group">
+      <p class="label">All other gestures</p>
+      <div class="all">${others.map(c => `<button data-label="${c}">${pretty(c)}</button>`).join("")}</div>
+    </div>
+    <div class="group">
+      <div class="row">
+        <button data-action="skip"><span class="name">Unsure</span><kbd>S</kbd></button>
+        <button data-action="discard" class="danger"><span class="name">Not usable</span><kbd>D</kbd></button>
       </div>
     </div>`;
+  panel.querySelectorAll("button").forEach(b => b.addEventListener("click", () =>
+    submit(b.dataset.action || "label", b.dataset.label)));
+
+  $("meta").textContent = item.reason === "low_confidence" ? "Low confidence" : "Random sample";
+  $("blank").hidden = true;
+  $("figure").hidden = false;
+  panel.hidden = false;
+  photo.src = item.image_url;
   // Token-protected images can't use a plain <img src>, so fetch with headers when a token is set.
   try {
     if (localStorage.getItem("labelToken")) {
       fetch(item.image_url, { headers: headers() }).then(r => r.blob())
-        .then(b => { content.querySelector("img").src = URL.createObjectURL(b); });
+        .then(b => { photo.src = URL.createObjectURL(b); });
     }
   } catch (_) {}
-  content.querySelectorAll("button").forEach(b => b.addEventListener("click", () =>
-    submit(b.dataset.action || "label", b.dataset.label)));
+}
+
+// Labels the dimension lines and footer with the image's real pixel size once it loads.
+function setSize() {
+  if (!photo.naturalWidth) return;
+  $("dimW").textContent = `${photo.naturalWidth} px`;
+  $("dimH").textContent = `${photo.naturalHeight} px`;
+  $("size").textContent = `${photo.naturalWidth} × ${photo.naturalHeight} px`;
 }
 
 // Sends the decision for the current image and loads the next one.
@@ -123,10 +237,11 @@ async function submit(action, label) {
   const id = current.id; current = null;
   const res = await fetch(`/api/feedback/${id}`, { method: "POST", headers: headers(),
     body: JSON.stringify({ action, label: label || null }) });
-  if (!res.ok) { content.innerHTML = `<p class="error">Save failed (${res.status}).</p>`; return; }
+  if (!res.ok) return showMessage(`Save failed (${res.status})`, true);
   loadNext();
 }
 
+photo.addEventListener("load", setSize);
 document.addEventListener("keydown", e => {
   if (!current || e.metaKey || e.ctrlKey) return;
   const guess = current.guesses[Number(e.key) - 1];

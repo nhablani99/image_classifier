@@ -6,94 +6,247 @@
 <title>Gesture Classifier</title>
 <link rel="icon" href="data:,">
 <style>
+  /* Drafting-table palette: warm paper, ink hairlines. The photo and heatmap are the only color on the page. */
   :root {
-    --bg: #f6f6f4; --surface: #ffffff; --text: #1c1c1a; --muted: #6b6b66;
-    --border: #dcdcd6; --accent: #2457c5; --track: #ececea; --warn: #8a5a00; --danger: #b3261e;
+    --paper: #f7f4ee; --card: #fdfbf7; --raised: #efe9df;
+    --ink: #1f1b16; --ink-2: #5e554a; --ink-3: #7b7266;
+    --line: rgba(31, 27, 22, .10); --line-2: rgba(31, 27, 22, .26);
+    --on-ink: #fdfbf7; --danger: #b3261e;
+    --sans: "Helvetica Neue", ui-sans-serif, system-ui, -apple-system, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --ease: cubic-bezier(.22, 1, .36, 1);
+    color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #161615; --surface: #20201e; --text: #ececea; --muted: #9a9a94;
-            --border: #3a3a36; --accent: #7fa4f5; --track: #2c2c29; --warn: #f0c36b; --danger: #f2a49e; }
+    :root {
+      --paper: #161513; --card: #1c1a18; --raised: #262421;
+      --ink: #efe9de; --ink-2: #aaa398; --ink-3: #8a847a;
+      --line: rgba(239, 233, 222, .08); --line-2: rgba(239, 233, 222, .24);
+      --on-ink: #161513; --danger: #f2a49e;
+    }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.45 system-ui, -apple-system, sans-serif; }
-  main { max-width: 560px; margin: 0 auto; padding: 32px 16px 48px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 24px; }
-  .drop { display: block; border: 1.5px dashed var(--border); border-radius: 10px; background: var(--surface);
-          padding: 32px 16px; text-align: center; cursor: pointer; transition: border-color .15s; }
-  .drop:hover, .drop.over { border-color: var(--accent); }
-  .drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  .drop strong { color: var(--accent); }
-  .drop small { display: block; color: var(--muted); margin-top: 4px; }
-  .preview { margin-top: 20px; border-radius: 10px; overflow: hidden; background: var(--surface);
-             border: 1px solid var(--border); }
-  .preview img { display: block; width: 100%; max-height: 420px; object-fit: contain; }
-  .explain { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
-             margin-top: 10px; font-size: 14px; color: var(--muted); }
-  .explain strong { color: var(--text); font-weight: 600; }
-  .toggle { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);
-            background: var(--surface); color: var(--text); cursor: pointer; }
-  .toggle:hover { border-color: var(--accent); }
-  .toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-  .toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .result { margin-top: 20px; }
-  .label { font-size: 13px; color: var(--muted); margin: 0; }
-  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 2px 0 4px; }
-  .top .name { font-size: 28px; font-weight: 650; }
-  .top .conf { font-size: 22px; font-variant-numeric: tabular-nums; }
-  .note { margin: 0 0 16px; color: var(--warn); font-size: 14px; }
-  .bar { display: grid; grid-template-columns: 9rem 1fr 3.5rem; align-items: center; gap: 10px;
-         font-size: 14px; margin-top: 8px; font-variant-numeric: tabular-nums; }
-  .bar .track { height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; }
-  .bar .fill { height: 100%; background: var(--accent); border-radius: 4px; }
-  .bar span:last-child { text-align: right; color: var(--muted); }
-  .status { margin-top: 20px; color: var(--muted); }
-  .error { margin-top: 20px; color: var(--danger); }
-  footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); }
+  .mono { font-family: var(--mono); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--ink-3); }
+
+  /* Page header */
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+         max-width: 1280px; margin: 0 auto; padding: 24px 32px 0; }
+  .brand { font-size: 15px; font-weight: 500; margin: 0; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 48px; align-items: start;
+            max-width: 1280px; margin: 0 auto; padding: 24px 32px 48px; }
+
+  /* The sheet: one drawing view of the photo */
+  .sheet { background: var(--card); border: 1px solid var(--line-2); border-radius: 12px; }
+  .sheet-head, .sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+                             min-height: 48px; padding: 0 16px; }
+  .sheet-head { border-bottom: 1px solid var(--line); }
+  .sheet-foot { border-top: 1px solid var(--line); }
+  .sheet.over { border-color: var(--ink); }
+
+  .stage { position: relative; display: flex; align-items: center; justify-content: center;
+           min-height: clamp(420px, 64vh, 680px); padding: 56px 48px 48px 72px; }
+
+  /* Empty state: a blank view with crop marks and dash-dot centerlines */
+  .empty { position: absolute; inset: 24px; display: flex; flex-direction: column; align-items: center;
+           justify-content: center; gap: 16px; text-align: center; cursor: pointer; }
+  .empty::before, .empty::after { content: ""; position: absolute; pointer-events: none; opacity: .5; }
+  .empty::before { left: 0; right: 0; top: 50%; height: 1px;
+    background: repeating-linear-gradient(90deg, var(--line-2) 0 16px, transparent 16px 20px, var(--line-2) 20px 22px, transparent 22px 26px); }
+  .empty::after { top: 0; bottom: 0; left: 50%; width: 1px;
+    background: repeating-linear-gradient(180deg, var(--line-2) 0 16px, transparent 16px 20px, var(--line-2) 20px 22px, transparent 22px 26px); }
+  .crop { position: absolute; width: 16px; height: 16px; border: 0 solid var(--ink-2); }
+  .crop.tl { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
+  .crop.tr { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
+  .crop.bl { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
+  .crop.br { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
+  .empty-card { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 12px;
+                padding: 24px 32px; background: var(--card); }
+  .empty-title { font-size: 20px; line-height: 28px; font-weight: 500; margin: 0; }
+
+  /* The photo with dimension lines along its top and left edges */
+  .figure { position: relative; margin: 0; }
+  .figure img { display: block; max-width: 100%; max-height: min(64vh, 600px); border: 1px solid var(--line-2); }
+  .dim { position: absolute; color: var(--ink-2); pointer-events: none; }
+  .dim-h { left: 0; right: 0; bottom: calc(100% + 3px); height: 29px; }
+  .dim-h::before { content: ""; position: absolute; left: 0; right: 0; top: 8px; border-top: 1px solid currentColor; }
+  .dim-h .ext { position: absolute; top: 3px; bottom: 0; width: 0; border-left: 1px solid var(--line-2); }
+  .dim-h .ext:first-of-type { left: 0; } .dim-h .ext:last-of-type { right: 0; }
+  .dim-h .arrow { position: absolute; top: 5px; width: 0; height: 0;
+                  border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; }
+  .dim-h .arrow.a { left: 0; border-right: 7px solid currentColor; }
+  .dim-h .arrow.b { right: 0; border-left: 7px solid currentColor; }
+  .dim-h .val { position: absolute; left: 50%; top: 0; transform: translateX(-50%); padding: 0 8px; background: var(--card); }
+  .dim-v { top: 0; bottom: 0; right: calc(100% + 3px); width: 29px; }
+  .dim-v::before { content: ""; position: absolute; top: 0; bottom: 0; left: 8px; border-left: 1px solid currentColor; }
+  .dim-v .ext { position: absolute; left: 3px; right: 0; height: 0; border-top: 1px solid var(--line-2); }
+  .dim-v .ext:first-of-type { top: 0; } .dim-v .ext:last-of-type { bottom: 0; }
+  .dim-v .arrow { position: absolute; left: 5px; width: 0; height: 0;
+                  border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; }
+  .dim-v .arrow.a { top: 0; border-bottom: 7px solid currentColor; }
+  .dim-v .arrow.b { bottom: 0; border-top: 7px solid currentColor; }
+  .dim-v .val { position: absolute; top: 50%; left: 8px; transform: translate(-50%, -50%) rotate(-90deg);
+                padding: 0 8px; background: var(--card); white-space: nowrap; }
+
+  /* Controls */
+  .btn { font: 500 14px/20px var(--sans); color: var(--ink); background: var(--raised); border: 1px solid var(--line-2);
+         border-radius: 8px; height: 36px; padding: 0 16px; cursor: pointer;
+         transition: background-color 150ms var(--ease), border-color 150ms var(--ease), transform 120ms var(--ease); }
+  .btn:hover { border-color: var(--ink-2); }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: var(--ink); color: var(--on-ink); border-color: var(--ink); height: 44px; padding: 0 20px; }
+  .btn.primary:hover { background: var(--ink-2); border-color: var(--ink-2); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
+  .seg button { font: 500 13px/16px var(--sans); color: var(--ink-2); background: transparent; border: 0; border-radius: 6px;
+                height: 28px; padding: 0 12px; cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2); }
+
+  /* Readout column */
+  .readout { display: flex; flex-direction: column; padding-top: 8px; }
+  .label { font-size: 13px; line-height: 20px; color: var(--ink-2); margin: 0; }
+  .nb { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px;
+        border: 1px solid var(--ink-2); border-radius: 4px; font: 11px/1 var(--mono); color: var(--ink-2); }
+  .answer { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 8px 0 16px; }
+  .answer h2 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 40px; line-height: 44px; font-weight: 500;
+               letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .answer h2 .nb { align-self: center; }
+  .answer .conf { font: 400 24px/32px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  .scale { position: relative; margin-bottom: 8px; }
+  .scale .track { position: relative; height: 12px; border: 1px solid var(--line-2); border-radius: 2px; overflow: hidden; }
+  .fill { position: absolute; inset: 0; background: var(--ink); transform-origin: left; transform: scaleX(var(--p));
+          animation: grow 500ms var(--ease) both; }
+  .fill.unsure { background: repeating-linear-gradient(45deg, var(--ink) 0 1px, transparent 1px 4px); }
+  .scale .threshold { position: absolute; top: -4px; height: 20px; left: 60%; width: 0; border-left: 1px dashed var(--ink-2); }
+  .ticks { position: relative; height: 16px; margin-top: 8px; color: var(--ink-3); }
+  .ticks span { position: absolute; top: 0; transform: translateX(-50%); }
+  .ticks span:first-child { transform: none; } .ticks span:last-child { transform: translateX(-100%); }
+
+  .note { margin: 8px 0 0; padding-left: 12px; border-left: 2px solid var(--ink); font-size: 14px; color: var(--ink-2); }
+  .section { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .runner { display: grid; grid-template-columns: 20px 1fr auto; column-gap: 12px; row-gap: 8px; align-items: center;
+            margin-top: 12px; font-size: 14px; }
+  .runner .val { color: var(--ink-2); }
+  .runner .rtrack { grid-column: 2 / 4; position: relative; height: 2px; background: var(--line); overflow: hidden; }
+  .notes { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 12px; font-size: 14px; color: var(--ink-2); }
+  .notes li { display: grid; grid-template-columns: 20px 1fr; gap: 12px; align-items: start; }
+  .notes .nb { margin-top: 1px; }
+  .actions { margin-top: 32px; }
+  .status { margin: 0; color: var(--ink-2); }
+  .error { margin: 0 0 16px; color: var(--danger); }
+
+  footer { max-width: 1280px; margin: 0 auto; padding: 0 32px 32px; }
+  footer p { max-width: 720px; margin: 0; font-size: 12px; line-height: 18px; color: var(--ink-3); }
+
+  .rise { animation: rise 360ms var(--ease) both; animation-delay: calc(var(--i, 0) * 50ms); }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes grow { from { transform: scaleX(0); } }
+  @media (prefers-reduced-motion: reduce) { .rise, .fill { animation: none; } .btn, .seg button { transition: none; } }
+
+  @media (max-width: 900px) {
+    .bar, .layout, footer { padding-left: 16px; padding-right: 16px; }
+    .layout { grid-template-columns: 1fr; gap: 32px; }
+    .stage { min-height: 360px; padding: 48px 24px 32px 48px; }
+    .empty { inset: 16px; }
+    .answer h2 { font-size: 32px; line-height: 40px; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>Hand gesture classifier</h1>
-  <p class="sub">Upload a photo of a hand gesture to see what the model thinks it is.</p>
+<header class="bar">
+  <h1 class="brand">Gesture classifier</h1>
+</header>
 
-  <label class="drop" id="drop">
-    <input type="file" id="file" accept="image/*">
-    <strong>Choose a photo</strong> or drop it here
-    <small>JPEG, PNG or WebP, up to 10 MB</small>
-  </label>
+<main class="layout">
+  <section class="sheet" id="drop" aria-label="Photo">
+    <input type="file" id="file" accept="image/*" hidden>
+    <div class="sheet-head">
+      <span class="mono muted" id="viewTitle">View A · input</span>
+      <div class="seg" id="seg" role="group" aria-label="View" hidden>
+        <button type="button" data-view="photo" aria-pressed="true">Photo</button>
+        <button type="button" data-view="heat" aria-pressed="false">Heatmap</button>
+      </div>
+    </div>
+    <div class="stage" id="stage">
+      <div class="empty" id="empty">
+        <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+        <div class="empty-card">
+          <p class="empty-title">Drop a photo of a hand gesture</p>
+          <button type="button" class="btn primary" data-choose>Choose photo</button>
+          <span class="mono muted">JPEG, PNG or WebP · up to 10 MB</span>
+        </div>
+      </div>
+      <figure class="figure" id="figure" hidden>
+        <img id="photo" alt="Your upload">
+        <div class="dim dim-h" aria-hidden="true"><i class="ext"></i><i class="arrow a"></i><span class="val mono" id="dimW"></span><i class="arrow b"></i><i class="ext"></i></div>
+        <div class="dim dim-v" aria-hidden="true"><i class="ext"></i><i class="arrow a"></i><span class="val mono" id="dimH"></span><i class="arrow b"></i><i class="ext"></i></div>
+      </figure>
+    </div>
+    <div class="sheet-foot mono muted">
+      <span id="caption">No photo yet</span>
+      <span id="scale"></span>
+    </div>
+  </section>
 
-  <div id="output" aria-live="polite"></div>
-
-  <footer>Uploads the model is unsure about, and a small random sample of others, may be stored and reviewed to improve the model. They are deleted after 30 days unless used for training.</footer>
+  <aside class="readout" id="readout" aria-live="polite"></aside>
 </main>
+
+<footer>
+  <p>Uploads the model is unsure about, and a small random sample of others, may be stored and reviewed to improve the model. They are deleted after 30 days unless used for training.</p>
+</footer>
+
 <script>
 const MAX_BYTES = 10 * 1024 * 1024;
 const LOW_CONFIDENCE = 0.6;
 const input = document.getElementById("file");
 const drop = document.getElementById("drop");
-const output = document.getElementById("output");
+const stage = document.getElementById("stage");
+const empty = document.getElementById("empty");
+const figure = document.getElementById("figure");
+const photo = document.getElementById("photo");
+const seg = document.getElementById("seg");
+const readout = document.getElementById("readout");
+const $ = id => document.getElementById(id);
 let previewUrl = null;
+let gradcam = null;
+let numClasses = 19;
 
 // Turns a class id like "peace_inverted" into "peace inverted".
 const pretty = c => c.replace(/_/g, " ");
-// Formats a 0-1 probability as a percentage.
-const pct = p => `${(p * 100).toFixed(1)}%`;
+// Formats a 0-1 probability as a percentage with one decimal, showing tiny values as "<0.1%".
+const pct = p => (p > 0 && p < 0.0005 ? "<0.1%" : `${(p * 100).toFixed(1)}%`);
 // Escapes text before it goes into HTML.
 const esc = s => String(s).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
 
-// Validates the file, shows a preview, and sends it to /predict.
+// Renders the readout's starting state: how to get a good result, plus the upload button.
+function showIntro() {
+  readout.innerHTML = `
+    <p class="label rise">Before you upload</p>
+    <ol class="notes">
+      <li class="rise" style="--i:1"><span class="nb">1</span><span>One hand, clearly in frame, works best</span></li>
+      <li class="rise" style="--i:2"><span class="nb">2</span><span>The model picks one of ${numClasses} classes, including no gesture</span></li>
+      <li class="rise" style="--i:3"><span class="nb">3</span><span>A heatmap then shows which parts of the photo drove its answer</span></li>
+    </ol>`;
+}
+
+// Validates the file, shows it in the drawing view, and sends it to /predict.
 async function classify(file) {
   if (!file) return;
-  if (!file.type.startsWith("image/")) return showError("That file isn't an image.");
-  if (file.size > MAX_BYTES) return showError("That image is larger than 10 MB.");
+  if (!file.type.startsWith("image/")) return showError("That file isn't an image");
+  if (file.size > MAX_BYTES) return showError("That image is larger than 10 MB");
 
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(file);
-  output.innerHTML = `<div class="preview"><img src="${previewUrl}" alt="Your upload"></div>
-                      <p class="status">Classifying…</p>`;
+  gradcam = null;
+  seg.hidden = true;
+  setView("photo");
+  empty.hidden = true;
+  figure.hidden = false;
+  readout.innerHTML = `<p class="status">Classifying…</p>`;
 
   const body = new FormData();
   body.append("file", file);
@@ -101,64 +254,82 @@ async function classify(file) {
     const res = await fetch("/predict?top_k=3", { method: "POST", body });
     const data = await res.json().catch(() => ({}));
     // A rejected file usually can't be previewed either, so drop the (broken) preview with the error.
-    if (!res.ok) return showError(data.detail || `Something went wrong (${res.status}).`);
+    if (!res.ok) return showError(data.detail || `Something went wrong (${res.status})`);
     showResult(data.predictions);
-    if (data.gradcam) addHeatmapToggle(data.gradcam);
+    if (data.gradcam) { gradcam = data.gradcam; seg.hidden = false; }
   } catch (_) {
     showError("Couldn't reach the server. Is it running?", true);
   }
 }
 
-// Renders the top prediction and the runner-up bars under the preview.
+// Renders the top prediction on a 0-100 scale with the confidence threshold, then the runners-up.
 function showResult(preds) {
   const [top, ...rest] = preds;
-  const unsure = top.confidence < LOW_CONFIDENCE
-    ? `<p class="note">The model isn't confident about this one. Try a clearer photo with one hand in frame.</p>` : "";
-  const bars = preds.map(p => `
-    <div class="bar"><span>${esc(pretty(p.class))}</span>
-      <div class="track"><div class="fill" style="width:${(p.confidence * 100).toFixed(1)}%"></div></div>
-      <span>${pct(p.confidence)}</span></div>`).join("");
-  output.querySelector(".status")?.remove();
-  output.insertAdjacentHTML("beforeend", `
-    <section class="result">
-      <p class="label">Predicted gesture</p>
-      <div class="top"><span class="name">${esc(pretty(top.class))}</span><span class="conf">${pct(top.confidence)}</span></div>
-      ${unsure}
-      <p class="label">Top 3</p>${bars}
-    </section>`);
+  const unsure = top.confidence < LOW_CONFIDENCE;
+  const runners = rest.map((p, i) => `
+    <div class="runner rise" style="--i:${i + 3}">
+      <span class="nb">${i + 2}</span><span>${esc(pretty(p.class))}</span><span class="val mono">${pct(p.confidence)}</span>
+      <div class="rtrack"><div class="fill" style="--p:${p.confidence}"></div></div>
+    </div>`).join("");
+  readout.innerHTML = `
+    <p class="label rise">Predicted gesture</p>
+    <div class="answer rise" style="--i:1">
+      <h2><span class="nb">1</span>${esc(pretty(top.class))}</h2>
+      <span class="conf">${pct(top.confidence)}</span>
+    </div>
+    <div class="scale rise" style="--i:2" aria-hidden="true">
+      <div class="track"><div class="fill${unsure ? " unsure" : ""}" style="--p:${top.confidence}"></div></div>
+      <div class="threshold" title="Confidence threshold"></div>
+      <div class="ticks mono"><span style="left:0">0</span><span style="left:60%">60</span><span style="left:100%">100</span></div>
+    </div>
+    ${unsure ? `<p class="note rise" style="--i:2">Not confident. Try a clearer photo with one hand in frame</p>` : ""}
+    ${runners ? `<div class="section"><p class="label rise" style="--i:3">Runners-up</p>${runners}</div>` : ""}
+    <div class="actions rise" style="--i:5"><button type="button" class="btn" data-choose>Choose another photo</button></div>`;
 }
 
-// Adds a caption and a button under the preview that swaps the photo for the Grad-CAM heatmap of the top class.
-function addHeatmapToggle(gradcam) {
-  const img = output.querySelector(".preview img");
-  const photoUrl = img.src;
-  const heatmapUrl = `data:image/png;base64,${gradcam.overlay_png_base64}`;
-  output.querySelector(".preview").insertAdjacentHTML("afterend", `
-    <div class="explain">
-      <span>Red areas pushed the model toward <strong>${esc(pretty(gradcam.class))}</strong></span>
-      <button type="button" class="toggle" aria-pressed="false">Show heatmap</button>
-    </div>`);
-  const button = output.querySelector(".toggle");
-  button.addEventListener("click", () => {
-    const on = button.getAttribute("aria-pressed") !== "true";
-    button.setAttribute("aria-pressed", String(on));
-    button.textContent = on ? "Show photo" : "Show heatmap";
-    img.src = on ? heatmapUrl : photoUrl;
-    img.alt = on ? `Heatmap of the regions behind "${pretty(gradcam.class)}"` : "Your upload";
-  });
-}
-
-// Shows an error, keeping the preview if one is already displayed.
+// Shows an error in the readout, keeping the photo if one is already displayed.
 function showError(message, keepPreview = false) {
-  if (!keepPreview) output.innerHTML = "";
-  output.querySelector(".status")?.remove();
-  output.insertAdjacentHTML("beforeend", `<p class="error">${esc(message)}</p>`);
+  if (!keepPreview) { figure.hidden = true; empty.hidden = false; seg.hidden = true; setCaption(); }
+  readout.innerHTML = `<p class="error">${esc(message)}</p>
+    <div><button type="button" class="btn" data-choose>Choose another photo</button></div>`;
 }
 
+// Switches the drawing view between the uploaded photo and the Grad-CAM overlay.
+function setView(view) {
+  const heat = view === "heat" && gradcam;
+  seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === (heat ? "heat" : "photo"))));
+  photo.src = heat ? `data:image/png;base64,${gradcam.overlay_png_base64}` : previewUrl || "";
+  photo.alt = heat ? `Heatmap of the regions behind "${pretty(gradcam.class)}"` : "Your upload";
+  $("viewTitle").textContent = heat ? `View B · where the model looked for ${pretty(gradcam.class)}` : "View A · input";
+}
+
+// Updates the dimension labels, caption and drawing scale from the image's real and rendered size.
+function setCaption() {
+  if (figure.hidden || !photo.naturalWidth) {
+    $("caption").textContent = "No photo yet"; $("scale").textContent = ""; return;
+  }
+  const w = photo.naturalWidth, h = photo.naturalHeight;
+  $("dimW").textContent = `${w} px`;
+  $("dimH").textContent = `${h} px`;
+  $("caption").textContent = gradcam && photo.src.startsWith("data:") ? "Red areas pushed the model toward its answer" : `${w} × ${h} px`;
+  const ratio = w / photo.getBoundingClientRect().width;
+  $("scale").textContent = ratio > 1.05 ? `Scale 1 : ${ratio.toFixed(1)}` : ratio < 0.95 ? `Scale ${(1 / ratio).toFixed(1)} : 1` : "Scale 1 : 1";
+}
+
+photo.addEventListener("load", setCaption);
+new ResizeObserver(setCaption).observe(photo);
 input.addEventListener("change", () => { classify(input.files[0]); input.value = ""; });
+document.addEventListener("click", e => { if (e.target.closest("[data-choose]")) input.click(); });
+empty.addEventListener("click", e => { if (!e.target.closest("button")) input.click(); });
+seg.addEventListener("click", e => { const b = e.target.closest("button"); if (b) setView(b.dataset.view); });
 ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
 drop.addEventListener("drop", e => classify(e.dataTransfer.files[0]));
+
+showIntro();
+fetch("/health").then(r => r.json()).then(h => {
+  if (h.num_classes) { numClasses = h.num_classes; if (!previewUrl) showIntro(); }
+}).catch(() => {});
 </script>
 </body>
 </html>
