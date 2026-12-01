@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel
 
 from feedback_store import DISCARDED, LABELED, SKIPPED, FeedbackStore, sampling_reason
@@ -48,7 +48,9 @@ def resize_for_inference(img: Image.Image, target_sz: int = INFER_SIZE, divisor:
 
 # Converts a PIL image into the (1, H, W, 3) float32 tensor of raw 0-255 values the ONNX model expects.
 def image_to_input(img: Image.Image) -> np.ndarray:
-    return np.asarray(resize_for_inference(img.convert("RGB")), dtype=np.float32)[None]
+    # Phones store photos sideways plus an EXIF tag; browsers honour the tag, so the model must too.
+    upright = ImageOps.exif_transpose(img)
+    return np.asarray(resize_for_inference(upright.convert("RGB")), dtype=np.float32)[None]
 
 
 # Returns the top_k (class, confidence) pairs from a softmax probability vector, highest first.

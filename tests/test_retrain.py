@@ -10,7 +10,7 @@ from PIL import Image
 
 from feedback_store import LABELED, LOW_CONFIDENCE, FeedbackStore
 from retrain import Config, gate_decision, run, split_feedback, training_mix
-from train import Sample, split_hagrid, stable_bucket
+from train import Sample, SampleDataset, split_hagrid, stable_bucket
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "data" / "2026-11-27_03-12-17"
@@ -20,6 +20,16 @@ CLASSES = json.loads(next(MODEL_DIR.glob("*classes.json")).read_text())["classes
 # Builds Samples with predictable names for split tests.
 def fake_samples(n: int, label: str = "call") -> list[Sample]:
     return [Sample(Path(f"{label}/{i:05d}.jpeg"), label) for i in range(n)]
+
+
+# Checks fine-tuning sees feedback photos upright (as they were labeled in the browser), not as stored sideways.
+def test_sample_dataset_applies_exif_orientation(tmp_path):
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation 6: rotate 90° clockwise to display
+    path = tmp_path / "phone.jpg"
+    Image.new("RGB", (480, 320)).save(path, exif=exif)
+    img, _ = SampleDataset([Sample(path, "call")], {"call": 0}, tfms=lambda im: im)[0]
+    assert img.size == (320, 480)
 
 
 # Checks stable_bucket is deterministic and roughly uniform.

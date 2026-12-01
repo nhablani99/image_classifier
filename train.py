@@ -20,7 +20,7 @@ from cjm_torchvision_tfms.core import PadSquare, ResizeMax
 # cjm_pytorch_utils (imported by cjm_torchvision_tfms) calls logging.disable(WARNING) at
 # import time, which would silence every INFO log in retrain.py; undo that global side effect.
 logging.disable(logging.NOTSET)
-from PIL import Image
+from PIL import Image, ImageOps
 from torch.amp import autocast
 from torch.utils.data import DataLoader, Dataset
 
@@ -48,10 +48,12 @@ class SampleDataset(Dataset):
     def __len__(self):
         return len(self.samples)
 
-    # Loads one image as RGB, applies transforms and returns it with its class index.
+    # Loads one image upright as RGB, applies transforms and returns it with its class index.
     def __getitem__(self, i):
         s = self.samples[i]
-        return self.tfms(Image.open(s.path).convert("RGB")), self.class_to_idx[s.label]
+        # Feedback photos were labeled upright in the browser, so train on them upright (HaGRID has no EXIF tags).
+        img = ImageOps.exif_transpose(Image.open(s.path))
+        return self.tfms(img.convert("RGB")), self.class_to_idx[s.label]
 
 
 # Returns the notebook's (train, valid) transforms for the given normalization stats.

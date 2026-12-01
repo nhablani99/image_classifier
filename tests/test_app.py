@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import app, resize_for_inference, top_k_predictions
+from app import app, image_to_input, resize_for_inference, top_k_predictions
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_IMAGE = ROOT / "pexels-elina-volkova-16191659.jpg"
@@ -30,6 +30,32 @@ def jpeg_bytes(size=(320, 480)) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", size, (120, 80, 40)).save(buf, format="JPEG")
     return buf.getvalue()
+
+
+# Stores img the way phone cameras do: pixels rotated sideways plus an EXIF tag telling viewers to rotate them back.
+def sideways_jpeg_bytes(img: Image.Image) -> bytes:
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation 6: rotate 90° clockwise to display
+    buf = io.BytesIO()
+    img.rotate(90, expand=True).save(buf, format="JPEG", exif=exif, quality=95)
+    return buf.getvalue()
+
+
+# Checks the model input follows the EXIF orientation the browser shows, not the raw stored pixels.
+def test_image_to_input_applies_exif_orientation():
+    stored = Image.open(io.BytesIO(sideways_jpeg_bytes(Image.new("RGB", (320, 480)))))
+    assert stored.size == (480, 320)  # stored landscape...
+    assert image_to_input(stored).shape == (1, 416, 288, 3)  # ...but displayed (and classified) portrait
+
+
+# Checks a phone-style sideways upload of the sample photo gets the same prediction as the upright photo.
+def test_predict_sideways_upload_matches_upright(client):
+    upright = client.post("/predict?top_k=1", files={"file": ("u.jpg", SAMPLE_IMAGE.read_bytes(), "image/jpeg")})
+    sideways = client.post("/predict?top_k=1",
+                           files={"file": ("s.jpg", sideways_jpeg_bytes(Image.open(SAMPLE_IMAGE)), "image/jpeg")})
+    up, side = upright.json()["predictions"][0], sideways.json()["predictions"][0]
+    # Unfixed, the model still says "mute" but at 0.89 instead of 0.998; the tolerance absorbs JPEG re-encoding only.
+    assert side["class"] == up["class"] and abs(side["confidence"] - up["confidence"]) < 0.02
 
 
 # Checks resizing matches main.ipynb's resize_img (short side 288, crop to /32).
