@@ -155,7 +155,7 @@ Known limitation: the reference set comes from the same HaGRID data the original
 venv/bin/python -m pytest tests
 ```
 
-Most tests load the trained model from `data/2026-11-27_03-12-17/`. Without it, those tests are skipped and the rest still run. To get it, download it from the repository's private `test-model-2026-11-27` release and check it:
+Most tests load the trained model from `data/2026-11-27_03-12-17/`. Without it, those tests are skipped and the rest still run. To get it, download it from the repository's `test-model-2026-11-27` release and check it:
 
 ```bash
 gh release download test-model-2026-11-27 --dir data/2026-11-27_03-12-17
@@ -202,15 +202,19 @@ open "/Applications/Python 3.13/Install Certificates.command"
 
 ## Next steps
 
-- Train a pretrained timm model on the dataset
-- Evaluate with multiclass accuracy on a held-out split
-- Add an inference example for single images
+- Evaluate on a truly held-out test set. The original training split wasn't seeded, so the 99.4% validation accuracy and the retrain reference set are optimistic in absolute terms.
+- Report per-class accuracy and a confusion matrix.
+- Prune old model versions: rejected retrain candidates are kept (about 90 MB each).
+- Compare two model versions on the same upload without switching (`?version=` on `/predict`).
 
 ## Acknowledgements
 
 - [HaGRID](https://github.com/hukenovs/hagrid) by Kapitanov et al., the original dataset
 - [Christian Mills](https://huggingface.co/cj-mills) for the preprocessed classification version of the dataset and the `cjm-*` utility packages
+- The sample photo `pexels-elina-volkova-16191659.jpg` is by [Elina Volkova on Pexels](https://www.pexels.com/photo/16191659/), used under the [Pexels license](https://www.pexels.com/license/)
 
 ## License
 
-The code in this repository is released under the [MIT License](LICENSE). The dataset is licensed separately under CC BY-SA 4.0.
+The code in this repository is released under the [MIT License](LICENSE).
+
+The HaGRID dataset is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The trained model weights (the files in the [`test-model-2026-11-27` release](https://github.com/nhablani99/image_classifier/releases/tag/test-model-2026-11-27)) are trained on it and are shared under the same CC BY-SA 4.0 license, not MIT.

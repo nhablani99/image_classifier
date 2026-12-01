@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The trained model most tests load is gitignored (~135 MB), so it lives in a private release of this repo.
+  # The trained model most tests load is gitignored (~135 MB), so it lives in a release of this repo.
   # To change it, upload a new release and update tests/model_files.sha256 (see README "Tests").
   TEST_MODEL_RELEASE: test-model-2026-11-27
   TEST_MODEL_DIR: data/2026-11-27_03-12-17
