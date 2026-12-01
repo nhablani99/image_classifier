@@ -8,7 +8,20 @@ import pytest
 from model_registry import JsonModelRegistry
 
 ROOT = Path(__file__).resolve().parent.parent
+# The trained model most tests load. It's gitignored (~135 MB); CI downloads it from a GitHub Release (see README).
 MODEL_DIR = ROOT / "data" / "2026-11-27_03-12-17"
+
+
+# Returns the trained model folder, skipping the test if it isn't there, or failing if REQUIRE_MODEL is set (CI),
+# so a broken download can't quietly skip two thirds of the suite.
+@pytest.fixture(scope="session")
+def trained_model_dir() -> Path:
+    if not MODEL_DIR.is_dir():
+        message = f"Trained model not found at {MODEL_DIR}; see README 'Tests'"
+        if os.environ.get("REQUIRE_MODEL"):
+            pytest.fail(message)
+        pytest.skip(message)
+    return MODEL_DIR
 
 
 # Clones a prepared registry folder to dest, so each test can switch versions without affecting others.
@@ -47,7 +60,7 @@ def model_classes() -> list[str]:
 
 # Registers the real trained model once per test session as v1 (active), for tests to clone.
 @pytest.fixture(scope="session")
-def registry_template(tmp_path_factory) -> Path:
+def registry_template(tmp_path_factory, trained_model_dir) -> Path:
     root = tmp_path_factory.mktemp("registry_template") / "models"
     registry = JsonModelRegistry(root)
     registry.register(MODEL_DIR, notes="test baseline")

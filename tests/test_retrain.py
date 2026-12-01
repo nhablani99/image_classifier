@@ -8,14 +8,13 @@ import pytest
 import torch
 from PIL import Image
 
+from conftest import model_classes
 from feedback_store import LABELED, LOW_CONFIDENCE, FeedbackStore
 from model_registry import JsonModelRegistry
 from retrain import Config, gate_decision, run, split_feedback, training_mix
 from train import Sample, SampleDataset, split_hagrid, stable_bucket
 
 ROOT = Path(__file__).resolve().parent.parent
-MODEL_DIR = ROOT / "data" / "2026-11-27_03-12-17"
-CLASSES = json.loads(next(MODEL_DIR.glob("*classes.json")).read_text())["classes"]
 
 
 # Builds Samples with predictable names for split tests.
@@ -81,9 +80,10 @@ def test_gate_decision(current, candidate, expected):
 # Builds a tiny HaGRID-shaped dataset and a feedback store with labeled images, and returns a matching Config.
 @pytest.fixture
 def tiny_env(tmp_path, models_dir):
+    classes = model_classes()
     rng = np.random.default_rng(0)
     dataset = tmp_path / "dataset"
-    for c in CLASSES:
+    for c in classes:
         (dataset / c).mkdir(parents=True)
         for i in range(12):
             Image.fromarray(rng.integers(0, 256, (64, 48, 3), dtype=np.uint8)).save(dataset / c / f"{c}{i}.jpeg")
@@ -93,7 +93,7 @@ def tiny_env(tmp_path, models_dir):
         path = tmp_path / f"fb{i}.png"
         buf.save(path)
         image_id = store.log_prediction(path.read_bytes(), "png", {"call": 0.4, "fist": 0.6}, "v0", LOW_CONFIDENCE)
-        store.set_status(image_id, LABELED, CLASSES[i % len(CLASSES)])
+        store.set_status(image_id, LABELED, classes[i % len(classes)])
     return replace(Config(), feedback_dir=tmp_path / "feedback", models_dir=models_dir, dataset_dir=dataset, min_new_labels=10,
                    reference_per_class=5, min_replay=20, epochs=1, batch_size=8, num_workers=0), store
 
