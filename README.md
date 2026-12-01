@@ -155,6 +155,17 @@ Known limitation: the reference set comes from the same HaGRID data the original
 venv/bin/python -m pytest tests
 ```
 
+Most tests load the trained model from `data/2026-11-27_03-12-17/`. Without it, those tests are skipped and the rest still run. To get it, download it from the repository's private `test-model-2026-11-27` release and check it:
+
+```bash
+gh release download test-model-2026-11-27 --dir data/2026-11-27_03-12-17
+grep -v '^#' tests/model_files.sha256 | shasum -a 256 --check
+```
+
+**CI** (`.github/workflows/tests.yml`) runs the whole suite on every pull request and every push to `main`, on Ubuntu with Python 3.13 and CPU-only PyTorch. It downloads the model from that release (cached between runs), checks it against `tests/model_files.sha256`, and sets `REQUIRE_MODEL=1` so a missing model fails the run instead of skipping most tests.
+
+To change the model the tests use, upload its files to a new release, then update `TEST_MODEL_RELEASE` and `TEST_MODEL_DIR` in the workflow, `MODEL_DIR` in `tests/conftest.py`, and `tests/model_files.sha256` (`shasum -a 256 data/<folder>/*`).
+
 ## Project structure
 
 ```
@@ -171,7 +182,7 @@ image_classifier/
 ├── export_onnx.py      # ONNX export + verification against PyTorch
 ├── retrain.py          # Nightly retrain, quality check and promotion
 ├── deploy/             # launchd schedule for retrain.py
-├── tests/
+├── tests/              # pytest suite; model_files.sha256 pins the model CI downloads
 ├── requirements.txt    # Pinned direct dependencies
 ├── LICENSE
 └── data/               # Git-ignored
